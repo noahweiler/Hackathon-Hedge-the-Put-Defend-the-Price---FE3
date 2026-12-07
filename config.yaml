@@ -1,0 +1,95 @@
+# Single source of every constant and seed. Nothing is hard-coded elsewhere.
+# Contract terms: hedging_brief.pdf §2-§4 (see IMPLEMENTATION_PLAN.md §1).
+
+trade_date: 2026-11-19
+final_date: 2027-11-19
+N: 251
+data_cutoff: 2026-11-19          # inclusive; drop anything later
+r: 0.0371
+c: 0.005
+gamma: 0.2
+K: 85
+funds:
+  VTI: {S0: 352.41, B: 112, P: 3.20}
+  GLD: {S0: 335.18, B: 114, P: 3.04}
+  XLK: {S0: 160.69, B: 118, P: 6.43}
+
+sim:
+  n_paths: 100000
+  seed_train: 1001
+  seed_test: 2002
+  seed_robust: 3003
+  seed_book: 4004
+  seed_torch: 5005
+  seed_boot: 6006                # bootstrap resampling of test paths (Phase 8+)
+  zmin_clip: -0.95               # 1 + sigma*z floored at 0.05 (log in DECISIONS)
+
+model:                           # Phase 3-4 settings (additions; see DECISIONS)
+  ljung_box_lags: [10, 20]
+  ewma_lambda: 0.94
+  gbm_windows: {1y: 252, 5y: 1260}   # trading days; plus full sample
+  c3_family_alpha: 0.01          # C3: family-wise level over all steps (Bonferroni), see D24
+  dividend_lookback_years: 1     # Phase 4: ex-dates in the 12 months before the cutoff
+
+pricer:
+  n_logI: 500
+  logI_min: 1.6094               # ln(5)
+  n_vol_levels: 30
+  daily_vol_min: 0.003
+  daily_vol_max: 0.05
+  gh_nodes: 41                   # Gauss-Hermite nodes
+  interp: cubic                  # natural cubic spline in ln I (plan said linear; fails C4 - see D09)
+  mc_paths: 500000               # C5 Monte Carlo check (seed_robust)
+  euro_I_max: 1500               # C4 European check: grid top (no barrier), same ln-I spacing as production
+  tol_delta: 0.005               # numerical tolerance for -1 <= Delta <= 0 (central differences across the exercise kink)
+  tol_V: 0.001                   # numerical tolerance (index points) for V_t decreasing in I
+  ex_runup_days: 25              # boundary may dip in the 25 trading days before an ex-date (holder waits for the drop)
+
+band:
+  m_grid: [0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0]
+
+delta_k: [1, 3, 5]
+
+network:
+  hidden: 32
+  layers: 4
+  batch: 8192
+  iters: 2000
+  lr: 0.001
+  grad_clip: 1.0
+  train_pool: 200000
+  val_pool: 50000                # held-out validation paths (same seed_train stream, after the training pool)
+  threads: 3                     # torch CPU threads (fixed for reproducibility; 3 funds can train in parallel)
+
+eval:
+  n_boot: 200                    # bootstrap resamples for SEs of SD(W), L, P* and paired differences
+
+backtest:
+  burn_in_years: 3
+  start_freq: monthly            # first trading day of each month
+  refit: yearly
+
+# ---- Additions to the plan's initial config (Phase 1-2; see DECISIONS D19-D21) ----
+paths:
+  raw: data/raw
+  clean: data/clean
+  tables: outputs/tables
+  figures: outputs/figures
+  models: outputs/models
+
+data:
+  yahoo_start: 1993-01-01        # before every fund's inception -> Yahoo returns from first trading day
+  raw_vintage: 2026-12-06        # download date of the frozen raw files to use (null = latest on disk; download if none)
+  exchange_calendar: XNYS
+  fred_series: DTB3
+  fred_url: https://fred.stlouisfed.org/graph/fredgraph.csv
+  fred_start: 1954-01-01         # DTB3 starts 1954-01-04; query ends at data_cutoff
+  no_distribution_funds: [GLD]   # grantor trust: no cash distributions expected (checked)
+  tbill_days: 91                 # DTB3 is a 3-month (13-week, 91-day) bill quoted on a discount basis
+  tbill_basis: 360               # discount yield day-count basis
+  return_flag_abs: 0.15          # flag |R_t| above this for human inspection
+  s0_tolerance: 0.005            # close on trade_date must equal S0 to the cent
+  dividend_yield_outlier_x: 3.0  # flag per-event yield > x * (or < 1/x *) the fund's median event yield
+  stale_run_min: 3               # flag runs of >= this many identical consecutive closes
+  calendar_exceptions: []        # documented dates allowed to differ from the exchange calendar (none by default)
+  n_last_distributions: 8        # printed for comparison with issuer websites

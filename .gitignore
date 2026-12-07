@@ -1,0 +1,13 @@
+# Kept out of the repository
+IMPLEMENTATION_PLAN.md
+hedging_brief.pdf
+
+# Python / tooling
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.venv/
+
+# Large regenerable binaries: rebuild with `python run_all.py --stage pricer`
+outputs/models/pricer_*.npz
