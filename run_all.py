@@ -2,7 +2,9 @@
 
     python run_all.py --stage data            # Phase 2: load frozen raw data (download only if none), clean, check
     python run_all.py --stage data --refresh-data   # force a new download (new dated raw files)
-    python run_all.py --stage all             # every implemented stage in order
+    python run_all.py --stage all --jobs 3    # same outputs; trains and backtests the three funds in parallel
+    python run_all.py --stage all             # every stage in order: data model pricer sim strategies eval robust
+                                              #   backtest book report
 
 Stages run in the order listed in STAGES. A stage that is not implemented yet stops `all`
 with a clear message rather than skipping silently.
@@ -13,7 +15,7 @@ import argparse
 import sys
 import time
 
-from src.config import load_config
+from src.config import ROOT, load_config
 
 
 def _stage_data(cfg, args):
@@ -49,13 +51,52 @@ def _stage_strategies(cfg, args):
         from src import network
     except ImportError:
         return
-    network.run(cfg)
+    if args.jobs > 1:
+        from src.parallel import per_fund, train_network
+
+        per_fund(train_network, args.config, list(cfg["funds"]), args.jobs)
+        network.summarize(cfg)
+    else:
+        network.run(cfg)
 
 
 def _stage_eval(cfg, args):
     from src import evaluate
 
     evaluate.run(cfg)
+
+
+def _stage_robust(cfg, args):
+    from src import robustness
+
+    robustness.run(cfg)
+
+
+def _stage_backtest(cfg, args):
+    from src import backtest
+
+    if args.jobs > 1:
+        from src.parallel import backtest_fund, per_fund
+
+        per_fund(backtest_fund, args.config, list(cfg["funds"]), args.jobs)
+        backtest.finalize(cfg)
+        return
+    for f in cfg["funds"]:  # the out-of-sample network (data to 2015) is trained once per fund if missing
+        if not (ROOT / cfg["paths"]["models"] / f"ntb_{f}{backtest.OOS_TAG}.pt").exists():
+            backtest.train_oos_network(cfg, f)
+    backtest.run(cfg)
+
+
+def _stage_book(cfg, args):
+    from src import book
+
+    book.run(cfg)
+
+
+def _stage_report(cfg, args):
+    from src import report
+
+    report.run(cfg)
 
 
 def _not_yet(phase: str):
@@ -72,9 +113,10 @@ STAGES = {
     "sim": _stage_sim,
     "strategies": _stage_strategies,
     "eval": _stage_eval,
-    "robust": _not_yet("Phase 9"),
-    "backtest": _not_yet("Phase 10"),
-    "book": _not_yet("Phase 11"),
+    "robust": _stage_robust,
+    "backtest": _stage_backtest,
+    "book": _stage_book,
+    "report": _stage_report,
 }
 
 
@@ -83,6 +125,8 @@ def main(argv=None) -> int:
     ap.add_argument("--stage", required=True, choices=[*STAGES, "all"])
     ap.add_argument("--config", default=None, help="path to config.yaml (default: project root)")
     ap.add_argument("--refresh-data", action="store_true", help="re-download raw data instead of using frozen files")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="processes for the per-fund network training and backtest (results do not depend on it)")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
 

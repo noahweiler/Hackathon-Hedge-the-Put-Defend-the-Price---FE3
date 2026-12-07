@@ -8,12 +8,23 @@ to `outputs/` by code; nothing is hand-typed.
 
 ```bash
 pip install -r requirements.txt          # Python 3.13; exact versions used are pinned
-python run_all.py --stage all            # every implemented stage, in order, from frozen data in data/raw/
-python run_all.py --stage data           # one stage: data | model | pricer | sim | strategies | eval | robust | backtest | book
+python run_all.py --stage all --jobs 3   # every stage, in order, from frozen data in data/raw/ (89 min measured, 10-core laptop)
+python run_all.py --stage all            # same outputs, one process (about 3 h: trainings and backtest run fund by fund)
+python run_all.py --stage data           # one stage: data | model | pricer | sim | strategies | eval | robust |
+                                         #            backtest | book | report
 python run_all.py --stage data --refresh-data   # re-download raw data (new dated files) instead of using frozen ones
 pytest                                   # all validation checks (tests/test_checks.py)
 pytest -m phase2                         # checks of one phase
+python -m src.reproduce --dest /tmp/rerun_X     # C11: fresh copy of code + frozen data, full rerun, table diff
 ```
+
+`tests/` and `pytest.ini` are kept out of the GitHub repository (team decision); the two `pytest` lines need them.
+`src.reproduce` copies them only when present, so C11 also runs from a clone of the repository.
+
+`--jobs` only changes how many processes run the per-fund work: every random stream is seeded per fund and
+stage, and torch uses a fixed thread count (`network.threads`), so the outputs are identical either way.
+Every number quoted in the report or deck is listed, with its file, row and column, in
+`outputs/tables/report_numbers.md` (written by `--stage report`); slide 1 is `outputs/tables/slide1_summary.csv`.
 
 All constants and random seeds are in `config.yaml`. Raw downloads are frozen in `data/raw/`
 (file names carry the download date; `data/raw/MANIFEST.csv` records source, query, time and SHA-256).
@@ -35,12 +46,14 @@ All constants and random seeds are in `config.yaml`. Raw downloads are frozen in
 | `dividend_schedule.csv`, `dividend_schedule_summary.csv` | `src/model.py::run_phase4`, `project_dividends` | produced (Phase 4) |
 | `pricer_validation.csv`, `pricer_summary.csv`, `boundary_{fund}.png`, `delta_surface_{fund}.png`; `outputs/models/pricer_{fund}.npz` | `src/pricer.py::run`, `build_tables`, `plot_pricer` | produced (Phase 5) |
 | `sim_checks.csv` (C3 full paths, C7, C8, C9, unhedged identity, exit frequencies, σ̄ clamping) | `src/simulate.py::run_phase6` (paths: `generate_paths`; account: `src/account.py::simulate_account`) | produced (Phase 6) |
-| `band_tuning_{fund}.csv`, `ntb_training_{fund}.png`, `learned_band_{fund}.png`, `models/ntb_{fund}.pt` | `src/strategies.py`, `src/network.py` | planned (Phase 7) |
-| `results_{fund}.csv`, `results_summary.csv`, `frontier_{fund}.png`, `X_hist_{fund}.png` | `src/evaluate.py` | planned (Phase 8) |
-| `robustness_{fund}.csv`, `attribution_{fund}.csv`, `tail_paths_{fund}.png`, `error_vs_gap_{fund}.png` | `src/robustness.py` | planned (Phase 9) |
-| `backtest_{fund}.csv`, `backtest_summary.csv`, `backtest_provenance.csv`, `backtest_X_{fund}.png` | `src/backtest.py` | planned (Phase 10) |
-| `book.csv`, `book_cov.csv`, `book_backtest.csv` | `src/book.py` | planned (Phase 11) |
-| `slide1_summary.csv`, `report_numbers.md` | Phase 13 | planned |
+| `band_tuning_{fund}.csv`; `ntb_training_summary.csv`, `ntb_training_{fund}.png`, `learned_band_{fund}.png`, `models/ntb_{fund}.pt` | `src/strategies.py::tune_band`; `src/network.py::train`, `summarize`, `plot_training`, `plot_learned_band` | produced (Phase 7) |
+| `results_{fund}.csv` (+ `.md`), `results_all_{fund}.csv`, `paired_diffs_{fund}.csv`, `results_summary.csv`, `eval_c10.csv`, `frontier_{fund}.png`, `X_hist_{fund}.png` | `src/evaluate.py::run` (`evaluate_fund`, `metrics_with_se`, `paired_differences`, `go_no_go`) | produced (Phase 8) |
+| `robustness_{fund}.csv`, `attribution_{fund}.csv`, `tail_paths_{fund}.png`, `error_vs_gap_{fund}.png`; `outputs/models/pricer_{fund}_n1000.npz`, `pricer_{fund}_v60.npz` (precision variants) | `src/robustness.py::run` (`robustness_fund`, `attribution_fund`, `plot_tail_paths`, `plot_error_vs_gap`, `reverdict`); desk filter `src/simulate.py::hedger_filter` | produced (Phase 9) |
+| `backtest_{fund}.csv`, `backtest_params_{fund}.csv`, `backtest_summary.csv`, `backtest_provenance.csv`, `backtest_network_vs_ww.csv`, `backtest_X_{fund}.png`; `outputs/models/ntb_{fund}_oos2015.pt` | `src/backtest.py::run` (`run_fund`, `finalize`, `summarize`, `provenance`, `network_vs_ww`, `plot_backtest`, `train_oos_network`); per-fund workers `src/parallel.py` | produced (Phase 10) |
+| `book.csv`, `book_cov.csv`, `book_backtest.csv`, `book_premium.png`, `book_correlation.png` | `src/book.py::run` (`copula_shocks`, `joint_fhs_shocks`, `run_world`, `book_tables`, `book_backtest`, `plot_book`) | produced (Phase 11) |
+| `slide1_summary.csv` (+ `.md`), `report_numbers.md`, `report_numbers.csv` (every quotable number → file, row, column) | `src/report.py::run` (`--stage report`) | produced (Phase 13) |
+| `outputs/figures_report/` (the 14 figures for the report body, each as 300-dpi PNG and vector PDF, + `README.md` with numbered captions and the report section of each; all other figures are appendix material) | `src/report.py::copy_report_figures` (`REPORT_FIGURES`; `--stage report`) | produced (Phase 13) |
+| `rerun_diff.csv` (C11: clean rerun vs these outputs) | `python -m src.reproduce --dest DIR` (`src/reproduce.py`) | produced (Phase 12) |
 
 (Tables are in `outputs/tables/` as `.csv` plus a `.md` copy; figures in `outputs/figures/`.)
 
@@ -385,3 +398,401 @@ The optimum is flat: for GLD, $m$ = 0.75–1.5 are within 0.02 of each other.
 (rejected: selection bias).
 **Test:** `pytest -m phase7` checks that the chosen $m$ is the train-seed argmin, interior, and that $P^* = P + L$.
 **Status:** kept.
+
+### 2026-12-07 — D13: No-transaction band network (architecture, inputs, training)
+**Decision:**
+- **Rule:** $H_t = \mathrm{clip}(H_{t-1}, \Delta_t - \mathrm{softplus}(a_t), \Delta_t + \mathrm{softplus}(b_t))$ with $(a_t, b_t) = f_w(x_t)$.
+- **Network $f_w$:** an MLP with 4 hidden layers × 32 ReLU units.
+- **Inputs:** the plan's 7 inputs, $(N-t)/N$, $\ln(I_t/K)$, $\ln(B/I_t)$, $\Delta_t$, $\Gamma_t I_t$, $\sigma_{t+1}/\sigma_L$ and $H_{t-1}$. Each is standardised by its mean and SD over live training path-steps.
+- **Initialisation:** output-layer weights ×0.01; output bias $=\mathrm{softplus}^{-1}$ of the median WW half-width at $m=1$. The network therefore starts close to a constant-width WW-like band.
+- **Loss:** the exact objective $L$. $W$ is computed in torch by the discounted form (plan §1.4), with knock-out, exercise, τ and payoff precomputed because they do not depend on the hedge. $H_\tau = 0$ is forced.
+- **Data:** 200,000 GJR-t training paths and 50,000 validation paths, disjoint and both drawn from `seed_train`.
+- **Optimiser:** Adam (lr 1e-3), batch 8,192, gradient-norm clip 1.0, 2,000 iterations. Validation $L$ is computed every 100 iterations and the best weights are kept. Torch is seeded with `seed_torch` and uses 3 threads.
+- **Evaluation:** only through the numpy simulator on the test seed (D14).
+
+**Why:** the plan's design. The band form keeps the network close to a hedge we understand: it can only decide *when not to trade*, never take a position outside a band around Δ. Training on the exact $L$ avoids a proxy-loss mismatch.
+
+**Result** (`ntb_training_summary.csv`, `ntb_training_{fund}.png`). Validation $L$ moved from its starting value to its best value as follows:
+
+| Fund | Start | Best (iteration) | WW band, train-seed $L$ |
+|---|---|---|---|
+| VTI | −0.692 | −0.789 (1,000) | −0.670 |
+| GLD | −0.553 | −0.659 (1,400) | −0.590 |
+| XLK | +0.211 | +0.058 (1,100) | +0.255 |
+
+These are different paths from the same seed stream as the WW figures, so the comparison is indicative only; the binding comparison is Phase 8 (D14). Validation $L$ is flat after ~300–1,000 iterations, with no sign of overfitting. Wall-clock time was ~31 min per fund. XLK's 595 min includes the machine sleeping overnight; up to iteration 1,500 it ran at the same pace as the others.
+
+**What the network learned** (`learned_band_{fund}.png`):
+- **Near the exercise boundary**, it lets the short shrink towards 0, because the hedge will be unwound at exercise anyway.
+- **Near the barrier B**, for GLD especially, it widens the upper band: the liability is about to vanish, so buying back the short only adds cost.
+- **XLK's band** extends further on the more-short side. This is consistent with the leverage effect in XLK's GJR fit (θ = 0.134: vol rises after falls), under which the variance-minimising hedge is more short than Δ computed at a fixed vol. This is an interpretation, not a tested mechanism.
+- **In states no live path reaches** ($I \le b_t$, where the holder has exercised), the network's output is meaningless extrapolation; the figure greys this region out. At $t=10$ the band also balloons below $I\approx70$, a rarely visited state.
+
+**Bug found and fixed during training (code defect, not a check):**
+- **Symptom:** XLK's first run went NaN at iteration 11.
+- **Cause:** after a knock-out the simulated path keeps evolving. On one path daily σ exploded (to 2.4/day) and repeated floored returns drove $I$ to ~1e-37, so $B/I$ overflowed float32 to inf. The forward pass masked that dead step, but 0 × inf = NaN entered the weight gradients.
+- **Fix:** features on dead path-steps are set to 0 before the network sees them. The forward pass is bitwise identical (verified on the failing batch), so VTI and GLD, trained before the fix, are unaffected; the Phase 12 clean rerun re-checks this.
+- **Guard:** training now raises an error on any non-finite loss or gradient instead of silently keeping the initial weights.
+
+**Alternatives not pursued:** larger networks or more inputs (validation $L$ has plateaued, and time is limited); training on FHS or mixed worlds (Phase 9 tests the trained network in those worlds instead); a CVaR-type loss (not the brief's objective).
+
+**Test:** `pytest -m phase7` (9 tests), with tolerances fixed before the trained networks were inspected:
+- torch $W$ equals the numpy simulator's $W$ path by path on fresh paths, to 5.2e-5 (VTI), 1.4e-5 (GLD) and 3.3e-5 (XLK), against a 1e-3 tolerance;
+- C7 holds for the network policy (≤ 1.1e-12);
+- widths are finite and positive across live states;
+- the initial width matches the WW $m=1$ median within 5%;
+- the best weights are kept.
+
+**Status:** trained. Proposed or not: D14.
+
+### 2026-12-07 — D14: Go/no-go outcome (proposed hedge) and Phase 8 results
+**Rule (plan Phase 7, applied literally):** the network is the proposed hedge if its test-seed $L$ is not worse than the
+tuned WW band's by more than 2 paired SEs ($L_{net} - L_{WW} \le 2\,\mathrm{SE}$). Otherwise the WW band is proposed and the
+network is recorded as an alternative tried. We also report whether the network is *significantly better*: this is the
+stronger statement and the one the report should rely on.
+**Outcome:** the **network is proposed for all three funds**. It is significantly better than the WW band in each:
+
+| Fund | $L_{net} - L_{WW}$ | Paired SE | z |
+|---|---|---|---|
+| VTI | −0.114 | 0.006 | −20.9 |
+| GLD | −0.048 | 0.003 | −14.5 |
+| XLK | −0.172 | 0.007 | −23.6 |
+
+**Results** (test seed, 100,000 GJR-t paths, all 14 strategies on identical paths; `results_{fund}.csv`, `results_summary.csv`):
+
+| Fund | P | Unhedged P* | Daily Δ P* | WW band P* | **Network P\*** (SE) | Margin P − P* | Enough? |
+|---|---|---|---|---|---|---|---|
+| VTI | 3.20 | 5.39 | 3.41 | 2.57 | **2.45** (0.011) | +0.75 | yes; write again: yes |
+| GLD | 3.04 | 3.77 | 3.29 | 2.45 | **2.40** (0.010) | +0.64 | yes; write again: yes |
+| XLK | 6.43 | 17.83 | 7.35 | 6.65 | **6.48** (0.018) | −0.05 | **no** (beyond 2 SE); write again only at ≥ 6.48 |
+
+**How the network wins, by fund** (E[C] = expected trading cost; network vs WW band):
+- **VTI:** both lower risk (SD(W) 2.13 vs 2.33) and slightly lower cost (E[C] 0.318 vs 0.338).
+- **GLD:** mainly lower cost (0.259 vs 0.322) at slightly higher risk (SD(W) 2.07 vs 2.04).
+- **XLK:** both lower risk (SD(W) 3.61 vs 3.81) and lower cost (0.553 vs 0.575).
+
+**Other findings:**
+- **Daily delta hedging is worse than every band strategy.** Its cost (E[C] 1.20 / 1.26 / 1.45) exceeds the variance reduction it buys.
+- **XLK is priced too low under our model and hedge**, by about 5 cents per contract (0.8% of P). The margin is beyond 2 SE of simulation noise but small next to model uncertainty, which Phase 9 tests.
+
+The exit-event probabilities are the same for every strategy, because the paths are hedge-independent:
+
+| Fund | Knock-out | Early exercise | Mean τ (days) |
+|---|---|---|---|
+| VTI | 48% | 12% | 170 |
+| GLD | 51% | 17% | 158 |
+| XLK | 51% | 20% | 144 |
+
+**Test:** `pytest -m phase8` (6 tests):
+- **C10:** every strategy saw the same exit events. Regenerating the paths from `seed_test` reproduces the stored fingerprint and the unhedged E[W] exactly.
+- **Table identities:** $P^* = P + L$, margin $= -L$, $L = -E[W] + \tfrac{\gamma}{2}\mathrm{SD}(W)^2$, exit shares sum to 1.
+- **Decision rule:** the chosen strategy follows the rule above.
+
+Results were bit-identical across three reruns of the stage.
+
+**Test correction (team-approved, 2026-12-07):** the first version of `test_results_tables_consistent` required every standard error to be > 0. That contradicts the test's own requirement that the unhedged book has E[C] = 0 exactly, which means se(E[C]) = 0. It failed on that entry alone (all other assertions passed); work stopped and the team approved the stricter form now in place: unhedged se(E[C]) = 0 exactly, every other SE > 0.
+
+**Status:** network proposed for VTI, GLD and XLK. The XLK verdict is "premium not enough".
+
+### 2026-12-07 — D15: Robustness design and results (Phase 9)
+**Principle: hedge fixed, world varies.** The hedge is frozen in its Phase 7 state: network weights, tuned WW $m$, the pricer tables and the desk's GJR-t parameters. Only the world that generates the paths changes. The desk does not see the world's true conditional vol. It runs its own GJR filter on the realised returns of each world (`simulate.hedger_filter`), so in a misspecified world the hedge uses the vol estimate it would really have. This is why the **base** row (GJR-t as fitted, desk filter) differs slightly from the Phase 8 reference, where the hedge sees the simulated vol: P* 2.44 vs 2.45 (VTI), 2.39 vs 2.40 (GLD), 6.51 vs 6.48 (XLK).
+
+**Statistics:**
+- **Common random numbers.** The base and every CRN world reuse the same `seed_robust` shocks; this covers the exercise variants, pricer precision and vol stress. Changes vs base are therefore paired, with SE from the delta-method influence function $\psi = -d + \tfrac{\gamma}{2}(d^2 - v)$ applied to the per-path difference.
+- **Unpaired worlds.** FHS, GBM and the refit windows have different shock laws, so their SE is the independent combination.
+- **Nested precision rows.** The 50k-path and 200k-path rows share draws with the base, so SE(change) $= \sqrt{|\mathrm{se}_{small}^2 - \mathrm{se}_{large}^2|}$.
+- **Materiality.** A change is called material only if it exceeds both 2 SE and **0.02 $/contract** (`robust.material_change`). Without this threshold, the verdict text announced statistically detectable changes of 0.00.
+- **Cross-check of the delta-method SE.** On the Phase 8 paths it agrees with the Phase 8 bootstrap SE: 0.0114 vs 0.0114 (VTI), 0.0104 vs 0.0101 (GLD), 0.0199 vs 0.0180 (XLK). All ratios fall within the pre-set [0.85, 1.15].
+
+**Results:** P* of the proposed hedge (the network) in each world, from `robustness_{fund}.csv`. **Bold** means P* > P, i.e. the premium is not enough.
+
+| World | VTI | GLD | XLK |
+|---|---|---|---|
+| Premium P | 3.20 | 3.04 | 6.43 |
+| Base (GJR-t, desk filter) | 2.44 | 2.39 | **6.51** |
+| Holder never exercises early | 2.33 | 2.38 | 6.33 |
+| Holder exercises as soon as I ≤ 80 | 1.65 | 1.66 | 3.82 |
+| Holder's boundary at σ̄ × 0.75 / × 1.25 | 2.44 / 2.43 | 2.29 / 2.41 | **6.49 / 6.48** |
+| Precision: largest \|change\| (50k / 200k paths, 1000-node grid, 60 vol levels) | 0.015 | 0.005 | 0.036 (< 2 SE) |
+| True vol × 0.75 | 1.48 | 1.21 | 4.66 |
+| True vol × 1.25 | **3.44** | **3.66** | **8.10** |
+| FHS (bootstrapped residuals) | **3.68** | 2.41 | **7.78** |
+| GBM, full-sample vol (19% / 18% / 26%) | 1.84 | 1.52 | 3.74 |
+| GBM, last-year vol (14% / 29% / 29%) | 0.87 | **4.05** | 4.39 |
+| GJR-t refit on last 5 years | 2.23 | 2.11 | 4.87 |
+| GJR-t refit on last 10 years | 2.38 | 1.93 | 6.41 |
+
+**Interpretation:**
+- **Numerical precision is not an issue.** Halving or doubling the number of paths moves P* by at most 0.036 (XLK, within 2 SE). Doubling the pricer resolution moves it by ≤ 0.001.
+- **The dominant uncertainty is the vol level and the tail shape, not the hedge.**
+  - A 25% error in the vol level moves P* by about 1.0–1.9 $/contract, which exceeds the VTI and GLD margins (0.75, 0.64).
+  - Heavier empirical tails (FHS) add 1.24 for VTI and 1.27 for XLK, but nothing material for GLD (+0.02, SE 0.014): for GLD the fitted t already matches the tails of the historical residuals, at least as far as this contract is concerned.
+  - GLD's last-year vol (29%/yr vs 18% full sample) alone would make its premium insufficient.
+- **The XLK verdict is fragile.** XLK is "not enough" by 0.05–0.08 in the base and the boundary variants. It becomes "enough" if the holder exercises less rationally, or under the 10-year refit (6.41, by 0.02). It is far from enough in high-vol or fat-tail worlds. We report "not enough at 6.43; write again at ≥ 6.48–6.51", with the caveat that model risk on XLK is of order ±1.5–2 $/contract.
+- **Holder behaviour helps the writer.** Exercise follows the risk-neutral boundary from the pricer (D08). Any deviation lowers P*: the boundary is the holder's best response, so a sub-optimal holder transfers value to the writer.
+  - Never exercising early saves 0.01–0.18.
+  - Exercising at I ≤ 80 saves 0.7–2.7, because the holder gives up the put's remaining value.
+  - Mis-estimating the boundary by ±25% vol changes little (≤ 0.11).
+- **Network vs WW band.** The network beats the tuned WW band in every GJR-type world, including FHS, vol stress and refit windows: its L is lower by 0.016–0.27 with paired SE ≤ 0.010. It loses slightly, by 0.012–0.049 in L, in 4 of the 6 constant-vol GBM worlds (VTI and GLD at last-year vol, XLK at both vols), and for VTI and XLK when the holder exercises at I ≤ 80. The network learned to widen and narrow its band with the GJR vol state. In a world with no vol dynamics, that learned dependence is a small cost rather than a benefit. The proposal is unchanged: the data favour GJR over constant vol (D04), and the network's losses there are at most 0.05, against gains of 0.02–0.27 in the GJR worlds.
+
+**Loss attribution** (Phase 8 test paths, proposed hedge; `attribution_{fund}.csv`, `tail_paths_{fund}.png`, `error_vs_gap_{fund}.png`):
+- **Early exercise is the largest source of risk.** It occurs on 12% / 17% / 20% of paths (VTI / GLD / XLK) but contributes 43% / 46% / 41% of Var(X) and 66% / 64% / 56% of the worst-1% outcomes.
+- **Hedge gains and the payoff are highly correlated.** $X = G - \tilde C - D_\tau\,\mathrm{payoff}$; corr(G, payoff) is 0.94 / 0.90 / 0.95, so the hedge removes most payoff variance. Trading-cost variance is < 1% of Var(X).
+- **Gaps are what the hedge cannot handle.** On paths whose largest one-day fall is below the 90th percentile (6.6% / 6.9% / 11.3%), ≤ 0.1% of outcomes land in the worst 1%. On the 1% of paths with the largest one-day fall (> 14.3% / 12.0% / 23.5%), 57% / 44% / 41% do. The worst paths also have vol spikes far above the median paths' peak (`tail_paths_{fund}.png`).
+- **Vol spikes are the second driver; time near the strike is not a major one.**
+  - Paths in the top 1% of vol jump (peak above 4.7× / 2.5× / 4.1× the starting vol) end in the worst 1% 60% / 48% / 45% of the time.
+  - Worst-1% paths have a median peak vol of 145% / 61% / 181% per year, against 28% / 28% / 47% for median outcomes.
+  - Days within 5% of K in the last third of the contract average 3.3 vs 1.0 (VTI), 5.6 vs 2.4 (GLD) and 2.4 vs 2.3 (XLK) for worst-1% vs median outcomes.
+  - Some of the worst paths gap *up* through B while the hedge is short shares, which is gap risk in the other direction (`tail_paths_{fund}.png`).
+- **Consequence for the hedge.** No daily-rebalanced hedge can remove gap risk, because a gap happens between two rebalances. Gap risk is what the premium must pay for. This is why the FHS and vol-stress rows move P* so much more than any change to the hedging rule.
+
+**Test:** `pytest -m phase9` (8 tests):
+- in the base world the desk's filter, given the true parameters, reproduces the simulated vol exactly on every path that does not hit the return floor (> 99% of paths); deltas and index paths are unchanged;
+- each robustness table has the 17 expected rows (by group); exit shares sum to 1; the chosen-strategy column is consistent; the base change is 0;
+- every precision change is within max(2 SE, 0.02), a limit fixed before the run;
+- attribution: exit counts, exit shares, shares of Var(X) and shares of the worst 1% each sum to the total; the variance decomposition closes; P* on the attribution paths equals Phase 8; the delta-method / bootstrap SE ratio is within [0.85, 1.15]; a conclusion is present.
+
+Asserted inside the run itself: C7 for every strategy in every world; $X = G - \tilde C - D\,\mathrm{payoff}$ to 1e-10; the attribution paths carry the Phase 8 fingerprint.
+
+**Status:** done. Phase 9 changes no Phase 8 verdict. It adds the main caveat for the report: the VTI and GLD margins are smaller than a 25% vol error, and the XLK verdict depends on the model window.
+
+### 2026-12-07 — D16: Historical backtest design and results (Phase 10)
+**Contracts:** brief §6.4, applied literally.
+- **Starts:** one contract on the first trading day of every month, from fund inception + 3 years (burn-in for the vol filter and the dividend projection) to the last start with 251 trading days of data before the cutoff:
+
+| Fund | Contracts | First start | Last start |
+|---|---|---|---|
+| VTI | 257 | 2004-07 | 2025-11 |
+| GLD | 216 | 2007-12 | 2025-11 |
+| XLK | 287 | 2002-01 | 2025-11 |
+
+- **Non-overlapping subsample.** Contracts last a year, so monthly starts overlap. The January starts (21 / 18 / 24) form a non-overlapping subsample, and their number is the effective sample size.
+- **Each contract:** I = 100 at its own start; same K and B; the fund's real closes and real distributions.
+- **Cash** accrues at the DTB3 T-bill rate known at the previous close (D18) over calendar days. W = V_end / (growth of $1 of cash over the same dates), and X = W − P.
+- **One simulator for both.** The historical account reuses the simulator unchanged. With r = 1 and an effective time $u_t = \sum_{j \le t} r_{j-1}\,\mathrm{days}_j/365$, its discount $e^{-u_t}$ is exactly 1/(cash growth). Both account forms therefore apply to historical rates, and C7 is asserted on every contract.
+- **No look-ahead.** Every decision at close t uses closes up to t only. The vol filter's $\sigma_{t+1}$ uses returns up to t.
+
+**Variants** (labelled in every table; `backtest_provenance.csv` lists data source, first/last date and in/out-of-sample label for each of the 18 estimates per fund):
+- **`oos` (out-of-sample vol):**
+  - GJR-t is refit every year on data up to 31 Dec of the year before the start (expanding window from inception).
+  - The pricer table is built per contract from the rate $r_s$ at the start date and the distribution schedule projected from the previous 12 months. Resolution is reduced to 300 nodes × 15 vol levels (base 500 × 30) for speed; Phase 9 showed that doubling the resolution moves P* by ≤ 0.001.
+  - Strategies: unhedged, delta-1/3/5, WW band. The band's m was tuned on the 2026 model, so these rows are labelled "in-sample in m".
+- **`insample`:** full-sample GJR-t (data to 2026-11-19); adds the 2026 network.
+- **Out-of-sample network (`ntb_network_oos2015`):**
+  - Trained exactly as in D13, but on GJR-t fitted to data up to 2015-12-31.
+  - Its template contract starts 2016-01-04, with the rate (0.16%) and the distributions known then.
+  - Best validation L was reached at iteration 500 / 1,200 / 1,700.
+  - It is used only on starts from 2016-01-01: 119 contracts, 10 of them January starts.
+- **The model's own prediction for each contract:** 5,000 paths (`seed_backtest`) with that contract's parameters, σ₁, rate and schedule. This gives the predicted mean and SD of X, the standardised error z = (X − mean)/SD, and the predicted P(W < 0).
+
+**Short-sample fits on the stationarity boundary.**
+- **Where:** GLD's 2007, 2008, 2009 and 2012 fits and XLK's 2006 fit have φ = α + θ/2 + β = 1 to within 1e-6, so σ_L is infinite.
+- **Fix:** `usable_params` sets φ = 1 − 1e-9 for σ̄ only; `sigma_bar2` then uses its stable φ → 1 limit, σ² + ω(n−1)/2. The path dynamics keep the fitted parameters, and the vol filter starts from the variance of the first 250 returns, which precede every start.
+- **Why the test changed nothing:** the first implementation lost 3e-4 to cancellation in that limit and failed `test_backtest_boundary_limit`. The code was fixed; the test was not changed.
+
+**Results** (`backtest_summary.csv`; all starts; "model SD" is the mean predicted SD; hist. P* = −mean X + γ/2 Var X over overlapping contracts, an illustration only):
+
+| Fund | Strategy (variant) | n | Mean X | SD X | Model SD | Mean z | SD z | P(W<0) realised / model | Hist. P* |
+|---|---|---|---|---|---|---|---|---|---|
+| VTI | unhedged (oos) | 257 | −1.02 | 4.56 | 5.38 | +0.07 | 0.93 | 5.8% / 10.5% | 3.09 |
+| VTI | WW m = 0.75 (oos) | 257 | −2.17 | 1.96 | 1.93 | −0.17 | 1.00 | 15.2% / 16.5% | 2.55 |
+| VTI | network 2026 (in-sample) | 257 | −2.51 | 1.74 | 1.88 | −0.37 | 0.83 | 21.8% / 14.7% | 2.81 |
+| VTI | WW (oos), starts ≥ 2016 | 119 | −1.89 | 1.28 | 2.00 | −0.09 | 0.60 | 9.2% / 13.6% | 2.05 |
+| VTI | network to 2015 (oos), starts ≥ 2016 | 119 | −2.33 | 1.46 | 1.83 | −0.35 | 0.78 | 20.2% / 13.0% | 2.54 |
+| GLD | unhedged (oos) | 216 | −0.37 | 1.88 | 3.91 | +0.25 | 0.56 | 4.2% / 13.4% | 0.72 |
+| GLD | WW m = 1 (oos) | 216 | −1.37 | 1.50 | 1.71 | +0.19 | 0.79 | 9.7% / 20.2% | 1.59 |
+| GLD | network 2026 (in-sample) | 216 | −1.21 | 1.43 | 1.81 | +0.16 | 0.72 | 7.9% / 14.9% | 1.42 |
+| GLD | WW (oos), starts ≥ 2016 | 119 | −0.78 | 0.63 | 1.53 | +0.28 | 0.41 | 0% / 10.8% | 0.82 |
+| GLD | network to 2015 (oos), starts ≥ 2016 | 119 | −0.71 | 0.56 | 1.52 | +0.31 | 0.37 | 0% / 10.2% | 0.74 |
+| XLK | unhedged (oos) | 287 | −1.24 | 5.25 | 8.21 | +0.21 | 0.62 | 6.3% / 13.7% | 3.98 |
+| XLK | WW m = 0.75 (oos) | 287 | −3.16 | 2.04 | 2.55 | +0.15 | 0.77 | 9.1% / 16.3% | 3.57 |
+| XLK | network 2026 (in-sample) | 287 | −3.69 | 1.72 | 2.73 | −0.12 | 0.50 | 9.8% / 10.8% | 3.98 |
+| XLK | WW (oos), starts ≥ 2016 | 119 | −3.20 | 1.45 | 2.79 | −0.08 | 0.48 | 4.2% / 10.3% | 3.41 |
+| XLK | network to 2015 (oos), starts ≥ 2016 | 119 | −3.80 | 1.37 | 2.63 | −0.33 | 0.51 | 3.4% / 9.1% | 3.99 |
+
+**What the backtest shows:**
+1. **The model's risk numbers are right for VTI and conservative for GLD and XLK.**
+   - For the hedged books, realised SD / model SD is 1.02 for VTI (WW, oos; SD of z 1.00), 0.88 for GLD and 0.80 for XLK.
+   - After 2016 the ratio is 0.4–0.6 for all three: a calmer era than the model's long-run vol.
+   - The January (non-overlapping) subsample gives SD of z = 1.25 / 0.94 / 0.95, from only 21 / 18 / 24 contracts. The VTI value is driven by the 2008 starts.
+   - The exception is daily delta hedging on VTI: realised SD is 1.35× the model's. That strategy is not proposed.
+2. **The worst contracts are the ones the attribution (D15) predicts: gaps and vol spikes the model cannot anticipate from a calm start.**
+   - VTI and XLK, WW band: 2008 starts, with early exercise after the fall. VTI z reaches −5.3 on the June 2008 start, whose σ₁ (15%/yr) was an ordinary level months before the September–November crash.
+   - VTI and XLK, network: the COVID crash. Starts from Nov 2019 to Apr 2020 are knocked out by the rebound while the hedge is short.
+   - XLK, unhedged: 2002 starts.
+   - GLD: the 2008 starts and the 2012–13 gold crash (early exercise).
+   - About 5% of WW contracts have |z| > 2 (VTI 5.1%, XLK 5.2%, GLD 2.8%). For VTI the surprises are all on the downside (13 contracts below −2, none above +2). XLK has 9 above +2 (2003–04 starts, the post-dot-com rally) and 6 below −2. GLD has 1 above and 5 below.
+3. **Realised means differ from the model's by the realised drift, which the brief tells us to exclude ("no risk premia").**
+   - The funds beat T-bills over these contracts by +6.3% (VTI), +5.0% (GLD) and +9.5% (XLK) on average.
+   - Equity contracts were knocked out more often than the model predicts: 66% (VTI) and 58% (XLK) of unhedged contracts, against model probabilities of 48% and 51% at the 2026 start.
+   - A hedge that is short the fund loses that excess return. This is why the realised P(W < 0) of the network on VTI (22%) exceeds the model's (15%).
+4. **Network vs WW band** (`backtest_network_vs_ww.csv`):
+   - **Risk.** Historically the network had the lower SD in all three funds (1.74 vs 1.89, 1.43 vs 1.46, 1.72 vs 1.90 in-sample), as the simulation predicted.
+   - **Mean.** For VTI and XLK it had the lower mean: −0.34 and −0.47 per contract, against a model-predicted difference of +0.03 and −0.02. As a result its historical P* is higher (2.81 vs 2.52; 3.98 vs 3.57). The out-of-sample network after 2016 shows the same pattern (−0.44, −0.60).
+   - **Drift explains the gap.** Regress the per-contract difference on the fund's realised excess return to τ (January starts, classical SEs).
+     - Slope: −6.8 (SE 0.8) for VTI and −4.8 (0.3) for XLK. The network behaves as if it held about 0.05–0.07 more index units short than the WW band.
+     - Intercept (the difference at zero excess return): +0.13 (0.12) for VTI and −0.11 (0.07) for XLK. That is no difference beyond noise.
+     - The out-of-sample network gives the same: slopes −5.2 and −3.7; intercepts −0.04 (0.22) and −0.09 (0.14).
+   - **GLD.** The network is better (+0.16 in-sample, +0.07 out-of-sample), with a positive slope.
+   - **Conclusion.** The network's simulated advantage (D14: 0.11–0.17 in L) is visible in history as lower risk, but it is not confirmed in the historical mean. Under the brief's objective (no risk premia), the network remains the better hedge. Historically, its larger short exposure cost the realised equity premium.
+   - **Decision for the team.** Keep the network (consistent with the objective, as proposed in D14), or propose the WW band for VTI and XLK (simpler, and better in history because of drift)? The proposal is unchanged here, and the report should show this comparison.
+5. **The unhedged book looks good on average** (mean X −1.0 for VTI) only because most contracts knocked out in rising markets. Its SD (4.6–5.3) and worst contracts (−27 VTI, −34 XLK) are what the hedge removes.
+
+**Test:** `pytest -m phase10` (11 tests; criteria fixed before the results existed):
+- the backtest's GJR filter reproduces arch's one-step forecast at the cutoff (rel 1e-6);
+- the boundary limit of σ̄ is exact;
+- contract starts are monthly with no gaps, within data and cutoff; January is the non-overlapping flag;
+- the strategy sets per variant are as labelled;
+- every out-of-sample parameter set uses data only up to 31 Dec of the previous year;
+- the unhedged X equals an independent recomputation from raw closes and DTB3 ($-\mathrm{payoff}_\tau/\mathrm{growth}_\tau$, 1e-9; 12 contracts per fund);
+- the provenance table covers every estimate in both variants.
+
+`backtest_network_vs_ww.csv` was added after the results were seen, as a diagnosis. It is not a check.
+
+**Status:** done. The out-of-sample network ran on all 2016+ contracts. The drift finding is a team decision (see 4).
+
+### 2026-12-07 — D17: Combined book (Phase 11)
+**Design:**
+- **Main world: Gaussian copula.** Each fund keeps its Phase 3 GJR-t marginal (standardised-t shocks with its own ν). The three shock streams are joined by a Gaussian copula with the normal-score correlation of the standardised residuals (`resid_corr.csv`, 5,535 common dates 2004-11-19 … 2026-11-19): VTI–XLK 0.873, VTI–GLD 0.090, GLD–XLK 0.053.
+  - Each marginal is therefore the Phase 8 one. The copula P*ᵢ reproduce Phase 8 within simulation error: 2.443 vs 2.452, 2.389 vs 2.397, 6.480 vs 6.482.
+- **Robustness world: joint FHS.** Same-date residual triples on the common sample are bootstrapped together, each column re-standardised. This keeps joint tails, such as crashes on the same day.
+- **Hedges and book P&L.** Each contract keeps its own proposed hedge (the network, D14), with W_book = Σ Wᵢ on every path. Hence, exactly on the sample, $P^*_{book} = \sum_i P^*_i + \gamma\sum_{i<j}\mathrm{Cov}(X_i, X_j)$.
+- **Paths:** 100,000, seed `seed_book`.
+- **Alternatives:**
+  - a t-copula: one more parameter to defend, and joint FHS already tests joint tails;
+  - a DCC model: time is short and the gain is uncertain;
+  - jointly re-tuning m to minimise $L_{book}$: optional in the plan, and not done.
+
+**Results** (`book.csv`, `book_cov.csv`):
+
+| World | Hedges | P*_book (SE) | ΣP*ᵢ | γΣCov | ΣP | Enough? | Write the three again? |
+|---|---|---|---|---|---|---|---|
+| Gaussian copula | proposed (network) | **12.12** (0.04) | 11.31 | +0.81 | 12.67 | yes, margin +0.55 | yes |
+| Gaussian copula | WW band | 12.60 (0.04) | 11.65 | +0.95 | 12.67 | yes, margin +0.07 | yes |
+| Gaussian copula | unhedged | 35.42 (0.36) | 26.90 | +8.52 | 12.67 | no | only at ≥ 35.42 |
+| Joint FHS | proposed (network) | **16.03** (0.06) | 14.26 | +1.77 | 12.67 | **no** | only at ≥ 16.03 |
+| Joint FHS | WW band | 17.01 (0.07) | 14.88 | +2.13 | 12.67 | no | only at ≥ 17.01 |
+
+**Why the book costs more than the sum of its parts.**
+- **Correlated hedging errors.** The hedged outcomes of VTI and XLK remain correlated: corr(X_VTI, X_XLK) = 0.53 under the copula and 0.60 under joint FHS, because both books lose on the same equity gaps. That covariance adds +0.81 (copula) to +1.57 (FHS) to the required premium.
+- **GLD adds almost nothing.** Its covariance with either equity fund is ≈ 0 under the copula and +0.09 / +0.10 (γ·Cov) under FHS.
+- **Thin margin.** The book's margin (+0.55, 4% of ΣP) is smaller than the sum of the single-contract margins (+0.75 + 0.64 − 0.05 = +1.34). The three together are enough only because the VTI and GLD premiums carry the XLK shortfall and the VTI–XLK covariance.
+
+**Historical check** (`book_backtest.csv`): the three contracts' realised X summed over the 216 common monthly starts (2007-12 … 2025-11).
+- **Realised SD is below the simulation's.** For the proposed hedges, the realised SD of X_book is 3.80, against 5.48 in the copula world. This is consistent with the Phase 10 finding that the model is conservative for GLD and XLK.
+- **Realised correlations are above the model's.** Realised correlations of the hedged X are VTI–XLK 0.76, VTI–GLD 0.47 and GLD–XLK 0.31, against 0.53 / 0.00 / 0.00 in the copula and 0.60 / 0.08 / 0.06 under joint FHS. The bad years coincided: on the common starts, 2008 starts are among the five worst contracts of every fund under both hedge sets. The network's other worst starts were COVID (VTI, XLK) and the 2012–13 gold crash (GLD).
+  - A constant correlation of daily residuals does not capture that co-movement of one-year outcomes.
+  - With an effective sample of about 18 years, these correlations are imprecise.
+  - Lower SDs combined with higher correlations give a historical γΣCov of +0.73 for the network and +1.12 for the WW band on the common starts, against +0.81 and +0.95 in the copula world (`book_backtest.csv`, `historical_gamma_sum_cov`; the identity historical P*_book = Σ historical P*ᵢ + γΣCov is tested).
+- **Losses and history.** The book lost its whole premium (W_book < 0) on 8.8% of starts, and its worst start was Feb 2008 (X_book −21.7; WW −25.9; unhedged −55.0). The historical P*_book over overlapping contracts is 9.40 (network), 9.11 (WW) and 10.77 (unhedged). It is below 12.67, but it includes the realised drift (D16) and only about 18 independent years.
+
+**Verdict and advice:**
+- **Write the three together again at 12.67: yes under the main model** (12.12, margin +0.55), **but the margin is within model risk.**
+  - Joint FHS (16.03) and a 25% vol error (D15) each exceed it.
+  - We would write the book again only if the committee accepts the GJR-t view. Otherwise the price should be ≥ 16.03, or the XLK premium raised.
+- **Advice for the next deal:**
+  1. Price XLK at ≥ 6.48–6.51 on its own.
+  2. Charge the book for the VTI–XLK covariance (+0.8 to +1.8): the two equity puts are close to one risk.
+  3. GLD diversifies the book and could be offered at a lower margin.
+
+**Test:** `pytest -m phase11` (2 tests; criteria fixed before the results existed):
+- copula shocks reproduce the target normal-score correlation (to 0.01) with unit-variance marginals;
+- book tables:
+  - the identity gap P*_book − (ΣP*ᵢ + γΣCov) is < 1e-9;
+  - P*_book ≤ ΣP ⇔ "enough";
+  - copula P*ᵢ are within 3.5 combined SE of Phase 8;
+  - the book backtest has 3 strategy sets, each with > 100 common starts.
+
+**Status:** done.
+
+### 2026-12-07 — D27: Weakest points of the argument and what would fix them (red-team list, plan §7/§8)
+This list prepares the team for the red team (brief §8). Each point has its evidence and the fix, done or possible.
+1. **The premium verdicts sit inside model risk.**
+   - The VTI and GLD margins (+0.75, +0.64) are smaller than the change in P* from a 25% error in the vol level (+1.00, +1.27; D15).
+   - `breakeven_vol.csv` interpolates between the Phase 9 vol-stress rows. The premium stops being enough if true vol is ×1.19 (VTI) or ×1.13 (GLD) the model's; XLK is at break-even already (×0.99).
+   - *Fix:* present P* as a range across model worlds; `slide1_summary.csv` carries min/max columns. Quote the break-even vol multiplier.
+2. **Gap risk cannot be hedged, and the model may understate it.**
+   - FHS lifts VTI's P* above its premium (3.68 vs 3.20).
+   - The 2008 backtest contracts had z down to −5.3 (D16).
+   - The attribution shows that the worst outcomes are one-day gaps and vol spikes (D15).
+   - *Fix:* none for a daily hedge with only the fund. Say so, and price it: report the FHS row next to the base.
+3. **The XLK "not enough" verdict is fragile.**
+   - XLK is short by 0.05 (≈ 3 SE of simulation noise, but ≈ 0.8% of P). The verdict flips under the 10-year refit (6.41 ≤ 6.43) and under any sub-optimal exercise.
+   - *Fix:* call XLK "priced at break-even; not enough under our base model". Recommend ≥ 6.5, plus a model-risk buffer, for a new deal.
+4. **The network's advantage is shown in simulation, not in history.**
+   - Historically it reduced risk but lost on mean for VTI and XLK. This is drift acting on a slightly larger short position (D16); drift-neutral, it ties the WW band.
+   - It is also harder to explain than a band.
+   - *Fix, done:* the out-of-sample network split and the drift regression (`backtest_network_vs_ww.csv`).
+   - *Fix, still open:* a team decision on whether to keep it, or to propose the WW band for VTI and XLK. The WW band is within 0.05–0.17 of the network's simulated P* (D14).
+5. **The book needs correlation assumptions we cannot pin down.**
+   - The Gaussian copula says the book is enough (12.12 ≤ 12.67), but joint FHS says it is not (16.03).
+   - The historical correlations of hedged outcomes (0.76 / 0.47 / 0.31) exceed the copula's (0.53 / 0.00 / 0.00) (D17).
+   - *Fix:* present the book verdict as conditional on the dependence model. Charge for the VTI–XLK covariance.
+6. **The backtest's effective sample is small.**
+   - Monthly contracts overlap, leaving 18–24 independent years per fund and 10 for the out-of-sample network. The SDs of z and the realised correlations are imprecise.
+   - *Fix, done:* report the January (non-overlapping) subsample next to all starts, with SEs where they are computed (D16).
+7. **The exercise rule is an assumption.**
+   - The holder follows the risk-neutral boundary (D08). Every deviation tested lowers P* (D15), so the assumption is conservative in P*, but it is untestable.
+   - *Fix, done:* exercise variants in D15. The report should state the rule and the variants.
+
+### 2026-12-07 — D26: Reproducibility (C11), deck and report numbers (Phases 12–13)
+**Decisions:**
+- **One command reproduces every output from the frozen raw data.** `python run_all.py --stage all` runs data → model → pricer → sim → strategies → eval → robust → backtest → book → report.
+- **`--jobs N`.** It runs the per-fund network trainings and backtests in separate processes. Results do not depend on it, because every random stream is seeded per fund and stage and torch uses a fixed thread count.
+- **C11 is a clean rerun in a fresh copy** (`python -m src.reproduce --dest DIR`).
+  - **The copy:** only the code (`run_all.py`, `config.yaml`, `requirements.txt`, `pytest.ini`, `src/`, `tests/`) and `data/raw/`. There is no clean data, no outputs and no trained model or pricer table.
+  - **The comparison:** every file in `outputs/tables` is compared, csv files cell by cell as text (equal text means bit-identical floats) and other files byte for byte.
+  - **Excluded:** one column, `ntb_training_summary.train_minutes` (wall-clock time), plus that table's `.md` copy. The test asserts that nothing else is excluded.
+  - **Output:** `rerun_diff.csv`; test `test_c11_seeds_reproduce_outputs` reads it.
+  - **Alternative rejected:** re-running only cheap stages in a test. It cannot show that trained networks and the backtest reproduce.
+- **Slide 1 (brief §7) is a table** (`slide1_summary.csv`). It has one row per fund and one book row: the hedge in one sentence, E[C], SD(W), E[W], L, P*, SE, P, margin, verdict, write again, unhedged P* and the P* range across model worlds.
+  - The brief requires a PDF deck (title + 6 slides). The slides themselves are the team's write-up.
+- **Every quotable number is registered.** `report_numbers.md`/`.csv` holds 2,158 entries: key, value as quoted, file, row selector, column.
+  - Test `test_report_numbers_trace_to_sources` re-derives every value from its source cell.
+  - `breakeven_vol.csv` (the vol multiplier at which P* = P, interpolated from the Phase 9 rows) and the historical γΣCov in `book_backtest.csv` were added so that D17/D27 quote only code output.
+
+**Results:**
+- **First clean rerun:** 12:12–13:41, 89 min with `--jobs 3` on a 10-core laptop. Strategies took 30 min and the backtest, including the out-of-sample network trainings, 47 min. **95 files compared, 0 differ.**
+  - The network trainings reproduced bit for bit: the losses at every logged iteration match the original runs.
+- **After the book/report additions:** both trees ran `--stage book` and `--stage report` with the final code. **97 files compared, 0 differ.**
+- **Tests:** `pytest`: 93/93 pass, including C11.
+
+**Found during C11 (fixed at the root, not in the check):**
+- **What the early diff showed.** An early diff of the rerun showed about 100 cells per `robustness_{fund}.csv` differing by 1 ulp (relative 1e-16; e.g. `1.832062840072292` vs `1.8320628400722918`).
+- **Cause.** In Phase 9 the verdict text was refreshed by `robustness.reverdict`. That function re-read the saved csv with pandas' default float parser, which is not round-trip exact, and saved it again. The pipeline itself was deterministic: the rerun's copies are what the code produces.
+- **Fixes.**
+  - `reverdict` now parses with `float_precision="round_trip"`.
+  - The project's robustness tables were regenerated by running the robust stage, not copied from the rerun, so C11 still compares two independent productions. They then matched the rerun byte for byte.
+- **No displayed number changed.**
+
+**Test changes:**
+- **Team-approved, after a failure.** `test_layout_and_stages` pinned the stage list and failed when the `report` stage was added. The team approved appending `report` (same exact-match strictness).
+- **Syntax only.** `sum(1)` → `sum(axis=1)` in `test_robustness_table` (pandas deprecation; same assertion).
+- **New tests:**
+  - `test_slide1_summary`, `test_report_numbers_trace_to_sources`, `test_breakeven_vol` (phase 13);
+  - `test_book_backtest_identity` (phase 11);
+  - C11 (phase 12).
+
+**Status:** done. All outputs reproduce from code and frozen data.
+
+### 2026-12-07 — D28: Figure style for the report; contents of the GitHub repository
+
+**Decision (figures):** all figures share one publication style (`src/plotting.py`); only presentation changed, no number:
+- **Type and notation.** Serif text with matching STIX math, so symbols are typeset ($\sigma_1$, $b_t$, $P^*$, $\Delta_t(I)$) instead of spelled (`σ_1`, `b_t`); typographic minus signs; regular-weight titles; readable strategy names instead of code names (`ntb_network` → "no-trade-band network").
+- **Size.** Every figure is drawn 6.5 in wide (report text width with 1-inch margins), so the type is the same size in every figure when included at `\textwidth`. Panel labels (a), (b), (c) on multi-panel figures.
+- **Output.** Each figure is saved as 300-dpi PNG (slides, GitHub) and vector PDF (fonts embedded as TrueType). The report stage copies both into `outputs/figures_report/`, whose `README.md` now holds numbered captions. The explanatory footnotes that were inside the book figures moved into those captions; the numbers in them are read from `book.csv`.
+- **One redesign, `X_hist_{fund}`.** Before: two stacked linear histograms clipped at the hedged 0.1% quantile, so the unhedged panel was a single spike with its tail piled into one bin. After: one axis, both distributions as log-density step histograms over the full range, with E[X], SD(X) and P* in the legend. The unhedged tail (rare losses to about −70) and the hedged body are now visible at once; nothing is clipped.
+
+**How the figures were regenerated without touching a result:** a script re-drew every figure from the saved tables and models. Where a figure needs path-level data (X_hist, tail_paths, error_vs_gap), it re-simulated the Phase 8 test paths and checked them first:
+- the paths fingerprint matches `eval_c10.csv`;
+- E[W] matches `results_all_{fund}.csv` to 1e-9;
+- the recomputed attribution table matches `attribution_{fund}.csv` cell for cell.
+
+The SHA-256 of every file in `outputs/tables` and `outputs/models` was the same before and after. C11 (`rerun_diff.csv`) compares tables only, so it stays valid.
+
+**Decision (repository):** at the team's request:
+- the GitHub repository holds code, config, frozen and clean data, outputs (tables, figures, report figures, fitted models; the regenerable pricer grids `pricer_*.npz` stay ignored), `DECISIONS.md` and `AI_LOG.md`;
+- `tests/`, `pytest.ini`, `IMPLEMENTATION_PLAN.md` and `hedging_brief.pdf` stay local;
+- `src/reproduce.py` now skips absent items when making its fresh copy.
+
+**Status:** done.

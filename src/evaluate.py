@@ -194,57 +194,74 @@ def run(cfg: dict) -> pd.DataFrame:
 def plot_frontier(cfg: dict, fund: str, tab: pd.DataFrame, chosen: str) -> None:
     import matplotlib.pyplot as plt
 
-    from .plotting import SERIES, TEXT_2, apply_style, save_fig
+    from .plotting import SERIES, SMALL, TEXT, TEXT_2, WIDTH, apply_style, save_fig
 
     apply_style()
-    fig, ax = plt.subplots(figsize=(6.8, 4.0))
+    fig, ax = plt.subplots(figsize=(WIDTH, 3.6))
     ww = tab[tab["strategy"].str.startswith("ww_m")].copy()
     ww["m"] = ww["strategy"].str[4:].astype(float)
     ww = ww.sort_values("m")
-    ax.plot(ww["E_C"], ww["SD_W"], "o-", color=SERIES[0], lw=1.5, ms=5, label="WW band, m grid")
+    ax.plot(ww["E_C"], ww["SD_W"], "o-", color=SERIES[0], lw=1.2, ms=4, label="Whalley–Wilmott band, $m$ grid")
     for _, r in ww.iloc[[0, -1]].iterrows():
-        ax.annotate(f"m={r['m']:g}", (r["E_C"], r["SD_W"]), xytext=(5, 3), textcoords="offset points",
-                    color=TEXT_2, fontsize=8)
+        ax.annotate(f"$m$ = {r['m']:g}", (r["E_C"], r["SD_W"]), xytext=(5, 3), textcoords="offset points",
+                    color=TEXT_2, fontsize=SMALL)
+    m_star = chosen_m(cfg, fund)
+    r = ww[ww["m"] == m_star].iloc[0]
+    ax.plot([r["E_C"]], [r["SD_W"]], "o", ms=9, mfc="none", mec=SERIES[0], mew=1.0,
+            label=f"WW band, tuned $m^* = {m_star:g}$")
     dk = tab[tab["strategy"].str.startswith("delta_k")]
-    ax.plot(dk["E_C"], dk["SD_W"], "s", color=SERIES[1], ms=7, mec="white", mew=1.2, label="delta every k days")
+    ax.plot(dk["E_C"], dk["SD_W"], "s", color=SERIES[1], ms=5.5, mec="white", mew=0.8,
+            label="delta hedge every $k$ days")
     for _, r in dk.iterrows():
-        ax.annotate(f"k={r['strategy'][7:]}", (r["E_C"], r["SD_W"]), xytext=(5, -10), textcoords="offset points",
-                    color=TEXT_2, fontsize=8)
+        ax.annotate(f"$k$ = {r['strategy'][7:]}", (r["E_C"], r["SD_W"]), xytext=(0, 6), textcoords="offset points",
+                    ha="center", color=TEXT_2, fontsize=SMALL)
     if "ntb_network" in set(tab["strategy"]):
         r = tab[tab["strategy"] == "ntb_network"].iloc[0]
-        ax.plot([r["E_C"]], [r["SD_W"]], "D", color=SERIES[2], ms=8, mec="white", mew=1.2, label="NTB network")
+        ax.plot([r["E_C"]], [r["SD_W"]], "D", color=SERIES[2], ms=6.5, mec="white", mew=0.8,
+                label="no-transaction-band network")
     ch = tab[tab["strategy"] == chosen].iloc[0]
-    ax.annotate("chosen", (ch["E_C"], ch["SD_W"]), xytext=(-12, 14), textcoords="offset points", ha="right",
-                color=TEXT_2, fontsize=8.5, arrowprops=dict(arrowstyle="-", color=TEXT_2, lw=0.8))
+    ax.annotate("proposed", (ch["E_C"], ch["SD_W"]), xytext=(-14, -2), textcoords="offset points", ha="right",
+                va="center", color=TEXT, fontsize=SMALL, arrowprops=dict(arrowstyle="-", color=TEXT_2, lw=0.6))
     un = tab[tab["strategy"] == "unhedged"].iloc[0]
-    ax.set_xlabel("expected trading cost E[C] ($ per contract)")
-    ax.set_ylabel("SD(W) ($ per contract)")
-    ax.set_title(f"{fund}: cost vs residual risk (test seed); unhedged SD(W) = {un['SD_W']:.2f} at E[C] = 0")
+    ax.plot([], [], ls="none", label=f"unhedged (off scale): SD($W$) = {un['SD_W']:.2f} at E[$C$] = 0")
+    ax.set_xlabel(r"expected trading cost E[$C$]  (\$ per contract)")
+    ax.set_ylabel(r"residual risk SD($W$)  (\$ per contract)")
+    ax.set_title(f"{fund}: trading cost vs residual risk, 100,000 test paths")
     ax.set_xlim(left=0)
     ax.legend(loc="upper right")
     save_fig(cfg, fig, f"frontier_{fund}")
 
 
 def plot_X_hist(cfg: dict, fund: str, ev: dict, chosen: str, P: float, gam: float) -> None:
+    """Both distributions on one log-density axis over the full range, so the unhedged tail (rare, large losses) and
+    the hedged body are visible at once; nothing is clipped or piled."""
     import matplotlib.pyplot as plt
 
-    from .plotting import SERIES, TEXT_2, apply_style, save_fig
+    from .plotting import SERIES, SMALL, TEXT_2, WIDTH, apply_style, num, save_fig, strategy_label
 
     apply_style()
     Xu = ev["Ws"]["unhedged"] - P
     Xc = ev["Ws"][chosen] - P
-    lo, hi = np.quantile(np.concatenate([Xu, Xc]), [0.002, 0.999])
-    bins = np.linspace(lo, hi, 120)
-    fig, ax = plt.subplots(figsize=(7.2, 3.6))
-    for X, col, lab in [(Xu, SERIES[1], "unhedged"), (Xc, SERIES[0], f"chosen hedge ({chosen})")]:
+    lo = float(np.floor(min(Xu.min(), Xc.min())))
+    hi = float(np.ceil(max(Xu.max(), Xc.max())))
+    bins = np.arange(lo, hi + 0.25, 0.25)
+    fig, ax = plt.subplots(figsize=(WIDTH, 3.4))
+    for X, col, lab in ((Xu, SERIES[1], "unhedged"), (Xc, SERIES[0], f"proposed hedge ({strategy_label(chosen)})")):
         Ps = -X.mean() + 0.5 * gam * X.var()
-        ax.hist(np.clip(X, lo, hi), bins=bins, histtype="step", lw=1.5, color=col, density=True,
-                label=f"{lab}: E[X] = {X.mean():.2f}, SD = {X.std():.2f}, P* = {Ps:.2f}")
-    ax.axvline(-P, color=TEXT_2, lw=0.8, ls=":")
-    ax.annotate(f"X = −P = −{P:.2f}", (-P, 1.0), xycoords=("data", "axes fraction"), xytext=(4, -12),
-                textcoords="offset points", color=TEXT_2, fontsize=8)
-    ax.set_xlabel("X = W − P ($ per contract; tails beyond the 0.2%/99.9% quantiles piled at the edges)")
-    ax.set_ylabel("density")
-    ax.set_title(f"{fund}: distribution of X on 100,000 test paths")
-    ax.legend(loc="upper left", fontsize=8)
+        d, _ = np.histogram(X, bins=bins, density=True)
+        d = np.where(d > 0, d, np.nan)
+        ax.stairs(d, bins, color=col, lw=1.0, fill=False,
+                  label=f"{lab}:  E[$X$] = {num(X.mean())},  SD($X$) = {X.std():.2f},  $P^* = {Ps:.2f}$")
+        ax.stairs(np.nan_to_num(d, nan=1e-6), bins, baseline=1e-6, color=col, alpha=0.12, fill=True)
+    ax.set_yscale("log")
+    ax.set_ylim(1e-5, None)
+    ax.axvline(-P, color=TEXT_2, lw=0.7, ls=":")
+    ax.annotate(f"$W$ = 0\n(premium $P$ = {P:.2f} used up)", (-P, 0.02), xycoords=("data", "axes fraction"),
+                xytext=(-4, 0), textcoords="offset points", va="bottom", ha="right", color=TEXT_2, fontsize=SMALL,
+                linespacing=1.15, bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="none", alpha=0.85))
+    ax.set_xlim(lo, hi)
+    ax.set_xlabel(r"writer's result $X = W - P$  (\$ per contract)")
+    ax.set_ylabel("density (log scale)")
+    ax.set_title(f"{fund}: distribution of the writer's result, 100,000 test paths")
+    ax.legend(loc="upper left")
     save_fig(cfg, fig, f"X_hist_{fund}")

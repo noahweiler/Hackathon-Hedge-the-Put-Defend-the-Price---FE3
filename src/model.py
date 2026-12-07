@@ -97,6 +97,15 @@ def sigma_bar2(sig2_next, n, phi: float, sigma2_L: float):
     """Expected average daily variance over the remaining n steps, known at close t:
     sigma_L^2 + (sigma_{t+1}^2 - sigma_L^2) (1 - phi^n) / (n (1 - phi)); n = 0 -> sigma_{t+1}^2."""
     n = np.asarray(n, dtype=float)
+    eps = 1.0 - phi
+    if abs(eps) < 1e-6:
+        # Near the stationarity boundary (only short-sample backtest refits) the usual form cancels badly.
+        # Exact rewrite: sigma_bar^2 = sigma^2 frac + omega (1 - frac)/eps with omega = sigma_L^2 eps, expanded in eps.
+        omega = sigma2_L * eps
+        m = np.maximum(n, 1.0) - 1.0
+        frac = 1.0 - m * eps / 2.0 + m * (m - 1.0) * eps * eps / 6.0
+        tail = m / 2.0 - m * (m - 1.0) * eps / 6.0
+        return np.where(n > 0, np.asarray(sig2_next) * frac + omega * tail, np.asarray(sig2_next))
     with np.errstate(divide="ignore", invalid="ignore"):
         frac = np.where(n > 0, (1.0 - phi ** n) / (np.maximum(n, 1.0) * (1.0 - phi)), 1.0)
     return sigma2_L + (np.asarray(sig2_next) - sigma2_L) * frac
@@ -290,29 +299,30 @@ def run_phase3(cfg: dict) -> dict:
 def plot_cond_vol(cfg: dict, fits: dict) -> None:
     import matplotlib.pyplot as plt
 
-    from .plotting import NEUTRAL, SERIES, TEXT_2, apply_style, save_fig
+    from .plotting import NEUTRAL, SERIES, SMALL, TEXT_2, WIDTH, apply_style, save_fig
 
     apply_style()
     ann = np.sqrt(252.0)
     for fund, (res, p) in fits.items():
         cv = res.conditional_volatility / 100.0 * ann * 100.0  # percent per year
-        fig, ax = plt.subplots(figsize=(8.0, 3.2))
-        ax.plot(cv.index, cv.values, color=SERIES[0], lw=1.0)
+        fig, ax = plt.subplots(figsize=(WIDTH, 2.5))
+        ax.plot(cv.index, cv.values, color=SERIES[0], lw=0.7)
         sl = np.sqrt(p["sigma2_L"]) * ann * 100
-        ax.axhline(sl, color=NEUTRAL, lw=1.0, ls="--")
+        ax.axhline(sl, color=NEUTRAL, lw=0.9, ls="--")
         s1 = p["sigma1"] * ann * 100
-        ax.plot([pd.Timestamp(cfg["data_cutoff"])], [s1], "o", color=SERIES[1], ms=6, mec="white", mew=1.5,
+        ax.plot([pd.Timestamp(cfg["data_cutoff"])], [s1], "o", color=SERIES[1], ms=5, mec="white", mew=1.0,
                 zorder=5)
         # labels in the right margin, stacked so they never collide with the series or each other
-        hi, lo = (("σ_1", s1), ("σ_L", sl)) if s1 >= sl else (("σ_L", sl), ("σ_1", s1))
-        text = {"σ_1": f"σ_1 = {s1:.1f}% (forecast\nat 19 Nov 2026)", "σ_L": f"long-run σ_L = {sl:.1f}%"}
-        for (name, y), dy in ((hi, 8), (lo, -8)):
+        hi, lo = (("s1", s1), ("sL", sl)) if s1 >= sl else (("sL", sl), ("s1", s1))
+        text = {"s1": f"$\\sigma_1$ = {s1:.1f}%\n(forecast, 19 Nov 2026)", "sL": f"$\\sigma_L$ = {sl:.1f}%\n(long run)"}
+        for (name, y), dy in ((hi, 6), (lo, -6)):
             ax.annotate(text[name], xy=(1.0, y), xycoords=("axes fraction", "data"), xytext=(6, dy),
                         textcoords="offset points", va="bottom" if dy > 0 else "top", ha="left",
-                        color=TEXT_2, fontsize=8.5, annotation_clip=False)
-        ax.set_ylabel("% per year")
+                        color=TEXT_2, fontsize=SMALL, annotation_clip=False, linespacing=1.15)
+        ax.set_ylabel("conditional volatility (% p.a.)")
         ax.set_ylim(bottom=0)
-        ax.set_title(f"{fund}: GJR-GARCH(1,1,1)-t conditional volatility, annualised (fit to {p['sample_last']})")
+        ax.set_xlim(cv.index[0], pd.Timestamp(cfg["data_cutoff"]) + pd.Timedelta(days=120))
+        ax.set_title(f"{fund}: GJR-GARCH(1,1,1)-$t$ conditional volatility, {cv.index[0].year}–{p['sample_last'][:4]}")
         save_fig(cfg, fig, f"cond_vol_{fund}")
 
 
@@ -324,7 +334,7 @@ def load_contract_calendar(cfg: dict) -> pd.DataFrame:
 
 
 def project_dividends(df: pd.DataFrame, asof, cal: pd.DataFrame, S0: float, lookback_years: int = 1,
-                      fund: str = "") -> pd.DataFrame:
+                      fund: str = "", combine_duplicates: bool = False) -> pd.DataFrame:
     """Projected ex-dates inside a contract calendar and per-event yields from last year's matching event.
 
     Uses only distributions with ex-date in (asof - lookback, asof]. Each is moved +1 year and then to the first
@@ -351,7 +361,13 @@ def project_dividends(df: pd.DataFrame, asof, cal: pd.DataFrame, S0: float, look
     out = pd.DataFrame(rows, columns=["fund", "hist_ex_date", "hist_dividend", "hist_close_before_ex", "q",
                                       "projected_raw", "t", "date", "u", "days_moved", "delta_fixed_dollar_alt"])
     if out["t"].duplicated().any():
-        raise ValueError(f"{fund}: two projected events on the same trading day")
+        if not combine_duplicates:
+            raise ValueError(f"{fund}: two projected events on the same trading day")
+        # Historical backtest only: events landing on the same day are combined, (1 - q) = prod(1 - q_i).
+        agg = out.groupby("t", as_index=False).agg(
+            {**{c: "first" for c in out.columns if c not in ("t", "q", "hist_dividend", "delta_fixed_dollar_alt")},
+             "q": lambda x: 1.0 - np.prod(1.0 - x.to_numpy()), "hist_dividend": "sum", "delta_fixed_dollar_alt": "sum"})
+        out = agg[out.columns]
     return out
 
 

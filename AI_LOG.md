@@ -63,3 +63,181 @@ _Times are GMT; entries marked ~ were reconstructed from output-file timestamps 
 **Verified by:** `pytest -m phase6` → 6/6 pass. C3 full paths max |z| 3.01–3.56 < 4.11; C7 ≤ 1.2e-12 (also under a random policy); a hand-worked 2-step example from the brief's recursion matches to 1e-12; C8 |z| ≤ 1.01; C9 ratios 0.054–0.068 (threshold 0.25 fixed before the run); unhedged C = 0 exactly.
 **Errors found / fixed:** the first test run showed 3 Phase 6 tests "skipped". The old C7–C9 placeholder functions further down the file had the same names and silently overrode the new tests. Placeholders removed, and a duplicate-name scan of the test file added to the routine.
 **Overruled by team:** none.
+
+### 2026-12-07 01:05 — Claude Code (Opus 5.5), repository setup
+**Asked:** push code and data to the team GitHub repository, excluding the implementation plan and the brief, with no AI co-author on commits.
+**Produced:** `.gitignore` (plan, brief, caches, and the 29 MB regenerable pricer tables excluded); three commits (code and tests, data, outputs) on `main`.
+**Verified by:** remote `main` equals local HEAD after the push.
+**Errors found / fixed:** pushes from the sandboxed shell stalled (HTTP 408), so they were run outside the sandbox. GitHub's email-privacy setting rejected the first push, so commits are authored with the account's GitHub no-reply address (repo-local setting).
+**Overruled by team:** none.
+
+### 2026-12-07 10:48 — Claude Code (Opus 5.5), Phase 7 (strategies: delta-k, WW band, network)
+**Asked:** implement IMPLEMENTATION_PLAN §3 Phase 7; continue unless a check fails.
+**Produced:**
+- `src/strategies.py::tune_band`;
+- `src/network.py`: NTBNet, policy-independent training pool, exact-L torch loss, training with validation and best-weight keeping, `NTBPolicy` for the numpy simulator, `summarize`, figures;
+- outputs `band_tuning_{fund}.csv`, `ntb_training_summary.csv`, `ntb_training_{fund}.png`, `learned_band_{fund}.png`, `models/ntb_{fund}.pt`;
+- 9 Phase 7 tests;
+- DECISIONS D11, D12, D13.
+
+**Verified by:**
+- `pytest -m phase7`: 9/9 pass;
+- the torch training loss equals the numpy simulator's W path by path to ≤ 5.2e-5 (tolerance 1e-3, fixed before inspecting the networks);
+- C7 holds for the network policy;
+- the tuned m is interior and is the train-seed argmin.
+
+**Errors found / fixed:**
+1. XLK training went NaN at iteration 11. Diagnosed to float32 overflow of B/I on a dead (post-knock-out) path whose index collapsed to ~1e-37, and to 0 × inf in backprop. Fixed by zeroing dead-step features, with the forward pass shown to be bitwise unchanged, and a non-finite guard added. Details in D13.
+2. The first learned-band figure drew the network band in the exercise region, which no live path reaches, so it showed meaningless extrapolation up to +2. That region is now greyed out and the legend moved off the curves.
+
+**Overruled by team:** none.
+
+### 2026-12-07 10:55 — Claude Code (Opus 5.5), Phase 8 (evaluation on the test seed) — one stop for a test fix
+**Asked:** implement IMPLEMENTATION_PLAN §3 Phase 8; continue unless a check fails.
+**Produced:**
+- `src/evaluate.py`: the strategy set, metrics with analytic and bootstrap SEs, paired differences, the go/no-go rule, the C7/C10 assertions, and the frontier and X-histogram figures;
+- outputs `results_{fund}`, `results_all_{fund}`, `paired_diffs_{fund}`, `results_summary`, `eval_c10`, `frontier_{fund}.png`, `X_hist_{fund}.png`;
+- 2 Phase 8 tests (C10, table consistency; 6 with the per-fund parametrisation);
+- DECISIONS D14.
+
+**Verified by:** `pytest -m phase8`: 6/6 pass after the approved correction. Results were bit-identical across three reruns.
+
+**Errors found / fixed:**
+1. My table-consistency test required every SE > 0, but the unhedged book never trades, so its se(E[C]) is exactly 0; the test contradicted its own E[C] = 0 assertion. I stopped and asked; the team approved the stricter form (unhedged se(E[C]) = 0 exactly, all other SEs > 0).
+2. The first X-histogram was unreadable: the unhedged spike at 0 dwarfed the hedged distribution, and a label collided with the frame. Redrawn as two panels with the x-range set by the hedged book; the share of unhedged paths beyond it is stated on the panel.
+
+**Overruled by team:** none.
+
+### 2026-12-07 11:22 — Claude Code (Opus 5.5), Phase 9 (robustness and loss attribution)
+**Asked:** implement IMPLEMENTATION_PLAN §3 Phase 9; continue unless a check fails.
+**Produced:**
+- `src/robustness.py`:
+  - 17 worlds per fund, run on the principle "hedge fixed, world varies": exercise rules, precision, vol stress, FHS, GBM, refit windows;
+  - paired, nested and independent SEs with a 0.02 $/contract materiality threshold;
+  - loss attribution: by exit, variance decomposition, worst vs median, conditional on the largest fall, SE cross-check, plain-words conclusion;
+  - figures.
+- `src/simulate.py::hedger_filter` and the `hedger`/`contract` options of `generate_paths`. The defaults are unchanged: the Phase 6/8 fingerprints are identical.
+- Config section `robust:`.
+- Outputs `robustness_{fund}.csv`, `attribution_{fund}.csv`, `tail_paths_{fund}.png`, `error_vs_gap_{fund}.png`.
+- 3 Phase 9 tests (8 with parametrisation).
+- DECISIONS D15.
+
+**Verified by:**
+- `pytest -m phase9`: 8/8 pass;
+- C7 is asserted for every strategy in every world;
+- the attribution paths carry the Phase 8 fingerprint and reproduce the Phase 8 P* to 1e-9;
+- the delta-method SE agrees with the Phase 8 bootstrap SE (ratios 1.00 / 1.03 / 1.10);
+- all precision variants move P* by ≤ 0.036, within 2 SE.
+
+**Errors found / fixed:**
+1. The precision rows first used the paired SE formula for nested samples (base paths ⊂ 200k paths), which understated the SE. They now use $\sqrt{|se_{small}^2 - se_{large}^2|}$.
+2. The verdict text announced "P* up 0.00 vs base" for statistically detectable but economically nil changes. A materiality threshold (0.02 $/contract, set in config) was added, and the verdicts were regenerated by `reverdict` without rerunning the worlds.
+3. The attribution conclusion compared *median* days near K, which are 0 vs 0 for every fund. It now reports means.
+4. The error-vs-gap figure lost its percent tick labels: `set_xscale("log")` was called after the formatter and reset it. Its y-limits also clipped some worst-1% points that the title said were shown. Both were fixed, with 1-2-5 ticks on the vol axis.
+
+**Overruled by team:** none.
+
+### 2026-12-07 12:15 — Claude Code (Opus 5.5), Phase 10 (historical backtest)
+**Asked:** implement IMPLEMENTATION_PLAN §3 Phase 10; continue unless a check fails.
+**Produced:**
+- `src/backtest.py`:
+  - monthly contracts;
+  - effective-time account reuse;
+  - yearly out-of-sample GJR refits;
+  - per-contract pricer tables at the start date's rate and projected schedule;
+  - model-predicted X per contract (z-scores);
+  - provenance table and figure;
+  - the out-of-sample network (GJR-t to 2015-12-31), trained for 2016+ starts;
+  - the `network_vs_ww` drift diagnostic.
+- `src/model.py::sigma_bar2`: stable φ → 1 branch. Main branch bit-identical.
+- `project_dividends(combine_duplicates=...)`. Default unchanged.
+- `src/parallel.py` and `run_all.py --jobs`: per-fund processes, same outputs.
+- Outputs:
+  - `backtest_{fund}.csv`, `backtest_params_{fund}.csv`;
+  - `backtest_summary.csv`, `backtest_provenance.csv`, `backtest_network_vs_ww.csv`;
+  - `backtest_X_{fund}.png`;
+  - `models/ntb_{fund}_oos2015.pt`.
+- 5 Phase 10 tests (11 with parametrisation).
+- DECISIONS D16.
+
+**Verified by:**
+- `pytest -m phase10`: 11/11 pass;
+- C7 is asserted on every contract;
+- the unhedged X is checked against an independent recomputation from raw closes and DTB3;
+- the out-of-sample parameter dates are checked against each contract year;
+- a 4-contract smoke run was made before the full run.
+
+**Errors found / fixed:**
+1. Short-sample GJR fits for GLD (2007, 2008, 2009, 2012) and XLK (2006) sit on the stationarity boundary (φ = 1). My first fix lost precision to cancellation (3e-4) and failed the boundary-limit test. The code was corrected; the test was not changed.
+2. The figure's crisis labels collided, and the legend covered the 2008 data. Both fixed.
+
+**Finding flagged to the team, not a check failure.** Historically the network beat the WW band on risk but lost on mean for VTI and XLK. A regression on the realised excess return shows this is the equity drift (the brief's no-risk-premia rule excludes it) acting on a slightly larger short position. At zero excess return the two hedges tie. Recorded as a team decision in D16; the proposal is unchanged.
+
+**Overruled by team:** none.
+
+### 2026-12-07 12:15 — Claude Code (Opus 5.5), Phase 11 (combined book)
+**Asked:** implement IMPLEMENTATION_PLAN §3 Phase 11; continue unless a check fails.
+**Produced:**
+- `src/book.py`:
+  - Gaussian-copula and joint-FHS book worlds;
+  - exact decomposition P*_book = ΣP*ᵢ + γΣCov;
+  - historical book check on common starts;
+  - `run(simulate=, backtest=)`, so the simulation could run while the backtest was pending.
+- Outputs `book.csv`, `book_cov.csv`, `book_backtest.csv`.
+- 2 Phase 11 tests.
+- DECISIONS D17.
+
+**Verified by:**
+- `pytest -m phase11`: 2/2 pass;
+- identity gap < 1e-9;
+- copula marginals reproduce the Phase 8 P*ᵢ within 3.5 combined SE (they agree to ≤ 0.009);
+- copula correlation reproduced to 0.01.
+
+**Errors found / fixed:** a first smoke run failed on a broadcasting error (n_paths not passed to the path generator). Fixed before the real run.
+
+**Overruled by team:** none.
+
+### 2026-12-07 13:45 — Claude Code (Opus 5.5), Phases 12–13 (reproducibility C11; deck and report numbers)
+**Asked:** implement IMPLEMENTATION_PLAN §3 Phases 12–13; continue unless a check fails.
+**Produced:**
+- `src/reproduce.py` (fresh copy, full rerun, table diff → `rerun_diff.csv`).
+- `src/report.py` and the `report` stage: `slide1_summary.csv`, `report_numbers.md`/`.csv` (2,158 traced numbers), `breakeven_vol.csv`.
+- `book_backtest` historical identity columns.
+- `src/parallel.py` and `--jobs`.
+- C11 and 4 further tests.
+- DECISIONS D26 and D27 (red-team list).
+- Run instructions updated with measured times.
+
+**Verified by:**
+- the clean rerun in a fresh copy (89 min): 95, then 97 files bit-identical;
+- `pytest`: 93/93 pass;
+- the brief's §7 re-read: a PDF deck (title + 6 slides) is required, and slide 1 must give per-fund and book verdicts.
+
+**Errors found / fixed:**
+1. **Stage-list check.** Adding the `report` stage failed the Phase 1 stage-list check. I stopped and asked; the team approved appending `report`.
+2. **1-ulp drift in robustness tables.** The early C11 diff showed my Phase 9 verdict refresh (`reverdict`) had moved about 100 cells per robustness table by 1 ulp, through a non-round-trip csv parse. The parse was fixed and the tables regenerated by the pipeline; no displayed number changed.
+
+**Overruled by team:** none.
+
+### 2026-12-07 15:15 — Claude Code (Opus 5.5), report figures to publication style; GitHub push
+**Asked:** make the report figures research-level presentable, then push the code and the report figures to GitHub without the tests.
+**Produced:**
+- `src/plotting.py` rewritten: serif STIX type with typeset math, typographic minus, regular-weight titles, 6.5-in width for every figure, panel labels, PNG at 300 dpi plus vector PDF.
+- All 32 figures restyled, with label collisions removed and code names replaced by readable strategy names.
+- `X_hist_{fund}` redesigned as one log-density comparison over the full range; nothing is clipped any more.
+- `outputs/figures_report/README.md` with numbered captions; the footnotes from inside the book figures moved there.
+- `src/reproduce.py` now skips absent `tests/` and `pytest.ini`.
+- DECISIONS D28.
+
+**Verified by:**
+- Every figure was regenerated from saved tables and models, plus re-simulated Phase 8 test paths. Those were checked against the saved fingerprint, E[W] and attribution tables before plotting.
+- SHA-256 of all files in `outputs/tables` and `outputs/models` identical before and after (C11 stays valid).
+- `pytest`: 93/93 pass.
+- Every report figure was inspected as rendered.
+
+**Errors found / fixed:**
+- A literal `$` beside math markup in axis labels (escaped).
+- Caption braces (`Σ_{i<j}`) read as a format field by the report stage (placeholder fill instead of `str.format`; the stage stopped before writing any table).
+- Asterisks in captions that GitHub markdown would have turned into italics (formulas set as code).
+
+**Overruled by team:** none.

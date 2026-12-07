@@ -1,6 +1,8 @@
 # Kept out of the repository
 IMPLEMENTATION_PLAN.md
 hedging_brief.pdf
+tests/
+pytest.ini
 
 # Python / tooling
 __pycache__/

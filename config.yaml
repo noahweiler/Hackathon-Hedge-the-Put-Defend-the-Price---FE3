@@ -22,6 +22,7 @@ sim:
   seed_book: 4004
   seed_torch: 5005
   seed_boot: 6006                # bootstrap resampling of test paths (Phase 8+)
+  seed_backtest: 7007            # model-predicted X distribution per historical contract (Phase 10)
   zmin_clip: -0.95               # 1 + sigma*z floored at 0.05 (log in DECISIONS)
 
 model:                           # Phase 3-4 settings (additions; see DECISIONS)
@@ -64,10 +65,32 @@ network:
 eval:
   n_boot: 200                    # bootstrap resamples for SEs of SD(W), L, P* and paired differences
 
+robust:
+  vol_stress: [0.75, 1.25]          # scale sigma_1 and sigma_L (omega by the square)
+  window_years: [5, 10]             # GJR-t refit on the last 5y / 10y before the cutoff
+  exercise_level: 80                # holder exercises as soon as I_t <= 80
+  bound_vol_mult: [0.75, 1.25]      # holder's boundary computed at -25% / +25% vol
+  n_paths_variants: [50000, 200000]
+  pricer_n_logI: 1000
+  pricer_n_vol_levels: 60
+  tail_quantile: 0.01               # loss attribution: worst 1% of paths
+  near_K_logdist: 0.05              # |ln(I/K)| < 0.05 counts as "near K"
+  near_B_logdist: 0.03              # ln(B/I) < 0.03 counts as "near B"
+  n_tail_paths_plot: 25
+  material_change: 0.02            # $/contract: smaller P* changes are called immaterial in verdicts (and precision test)
 backtest:
   burn_in_years: 3
   start_freq: monthly            # first trading day of each month
-  refit: yearly
+  refit: yearly                  # out-of-sample GJR refit on data up to 31 Dec of the previous year
+  pricer_n_logI: 300             # reduced pricer resolution per historical contract (plan Phase 10)
+  pricer_n_vol_levels: 15
+  pred_paths: 5000               # model-predicted mean/SD of X per contract
+  oos_network_cutoff: 2015-12-31 # out-of-sample network: model fitted to data up to this date
+  oos_network_first_start: 2016-01-01
+  crisis_periods:                # shading in backtest figures only (labels, not estimates)
+    - [2007-10-09, 2009-03-09, "2008 crisis"]
+    - [2020-02-19, 2020-03-23, "COVID crash"]
+    - [2022-01-03, 2022-10-12, "2022 drawdown"]
 
 # ---- Additions to the plan's initial config (Phase 1-2; see DECISIONS D19-D21) ----
 paths:

@@ -19,7 +19,7 @@ _REQUIRED_TOP = [
     "trade_date", "final_date", "N", "data_cutoff", "r", "c", "gamma", "K", "funds",
     "sim", "pricer", "band", "delta_k", "network", "backtest", "paths", "data",
 ]
-_REQUIRED_SEEDS = ["seed_train", "seed_test", "seed_robust", "seed_book", "seed_torch", "seed_boot"]
+_REQUIRED_SEEDS = ["seed_train", "seed_test", "seed_robust", "seed_book", "seed_torch", "seed_boot", "seed_backtest"]
 
 
 def _deep_update(base: dict, upd: dict) -> dict:

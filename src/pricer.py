@@ -384,7 +384,7 @@ def plot_pricer(cfg: dict) -> None:
     from matplotlib.colors import LinearSegmentedColormap
 
     from .model import load_params, sigma_bar2
-    from .plotting import NEUTRAL, SEQ_BLUE, SERIES, TEXT_2, apply_style, save_fig
+    from .plotting import NEUTRAL, SEQ_BLUE, SERIES, SMALL, TEXT_2, WIDTH, apply_style, save_fig
 
     apply_style()
     N = cfg["N"]
@@ -394,18 +394,19 @@ def plot_pricer(cfg: dict) -> None:
         sbar0 = float(np.sqrt(sigma_bar2(p["sigma1"] ** 2, N, p["phi"], p["sigma2_L"])))
         ann = np.sqrt(252)
         # boundary figure: b_t for three vol levels (sigma_bar_0 and +/- 25%)
-        fig, ax = plt.subplots(figsize=(7.5, 3.4))
+        fig, ax = plt.subplots(figsize=(WIDTH, 3.0))
         t = np.arange(1, N + 1)
-        for k, (mult, lab) in enumerate([(0.75, "σ̄ × 0.75"), (1.0, "σ̄₀"), (1.25, "σ̄ × 1.25")]):
+        for k, (mult, lab) in enumerate([(0.75, r"$\sigma = 0.75\,\bar\sigma_0$"), (1.0, r"$\sigma = \bar\sigma_0$"),
+                                         (1.25, r"$\sigma = 1.25\,\bar\sigma_0$")]):
             b = np.array([lookup(tab, tt, np.array([100.0]), np.array([sbar0 * mult]))[2][0] for tt in t])
-            ax.plot(t, b, color=SERIES[k], lw=1.5, label=f"{lab} = {sbar0 * mult * ann:.0%}/yr")
-        ax.axhline(cfg["K"], color=NEUTRAL, lw=1.0, ls="--")
-        ax.annotate(f"strike K = {cfg['K']}", (0.01, cfg["K"]), xycoords=("axes fraction", "data"),
-                    xytext=(0, 4), textcoords="offset points", color=TEXT_2, fontsize=8.5)
-        ax.set_xlabel("trading day t")
-        ax.set_ylabel("exercise boundary b_t (index level)")
-        ax.set_title(f"{fund}: holder exercises when I_t ≤ b_t (grid DP, GBM at constant σ)")
-        ax.legend(loc="lower right")
+            ax.plot(t, b, color=SERIES[k], lw=1.2, label=f"{lab} ({sbar0 * mult * ann:.0%} p.a.)")
+        ax.axhline(cfg["K"], color=NEUTRAL, lw=0.9, ls="--")
+        ax.annotate(f"strike $K$ = {cfg['K']}", (0.01, cfg["K"]), xycoords=("axes fraction", "data"),
+                    xytext=(0, 3), textcoords="offset points", color=TEXT_2, fontsize=SMALL)
+        ax.set_xlabel("trading day $t$")
+        ax.set_ylabel("exercise boundary $b_t$ (index level)")
+        ax.set_title(f"{fund}: early-exercise boundary (holder exercises when $I_t \\leq b_t$)")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3)
         save_fig(cfg, fig, f"boundary_{fund}")
 
         # delta surface at the level nearest sigma_bar_0
@@ -414,21 +415,23 @@ def plot_pricer(cfg: dict) -> None:
         I = np.exp(tab["x"])
         keep = I >= 40
         cmap = LinearSegmentedColormap.from_list("seq", SEQ_BLUE[::-1])  # dark = -1, light = 0
-        fig, ax = plt.subplots(figsize=(7.5, 3.8))
+        fig, ax = plt.subplots(figsize=(WIDTH, 3.3))
         im = ax.pcolormesh(np.arange(N + 1), I[keep], D[:, keep].T, cmap=cmap, vmin=-1, vmax=0, shading="auto",
                            rasterized=True)
         bnd = tab["bound"][jl]
-        ax.plot(np.arange(1, N + 1), bnd[1:], color=SERIES[1], lw=1.5, label="exercise boundary b_t")
-        ax.axhline(cfg["K"], color="white", lw=0.8, ls="--")
+        ax.plot(np.arange(1, N + 1), bnd[1:], color=SERIES[1], lw=1.3, label="exercise boundary $b_t$")
+        ax.axhline(cfg["K"], color="white", lw=0.7, ls="--")
         ax.set_ylim(I[keep][0], tab["B"])
-        ax.set_xlabel("trading day t")
-        ax.set_ylabel("index level I")
-        ax.set_title(f"{fund}: Δ_t(I) at σ = {tab['levels'][jl] * ann:.0%}/yr (knock-out at B = {tab['B']:.0f})")
+        ax.set_xlabel("trading day $t$")
+        ax.set_ylabel("index level $I$")
+        ax.set_title(f"{fund}: put delta $\\Delta_t(I)$ at $\\sigma$ = {tab['levels'][jl] * ann:.0%} p.a. "
+                     f"(knock-out at $B$ = {tab['B']:.0f})")
         ax.grid(False)
         cb = fig.colorbar(im, ax=ax, pad=0.02)
-        cb.set_label("Δ (units of I per option)", color=TEXT_2)
-        cb.outline.set_visible(False)
-        ax.annotate(f"strike K = {cfg['K']}", (0.01, cfg["K"]), xycoords=("axes fraction", "data"), xytext=(0, 3),
-                    textcoords="offset points", color="white", fontsize=8.5)
+        cb.set_label(r"$\Delta$ (units of $I$ per option)")
+        cb.outline.set_linewidth(0.5)
+        cb.ax.tick_params(labelsize=8)
+        ax.annotate(f"strike $K$ = {cfg['K']}", (0.01, cfg["K"]), xycoords=("axes fraction", "data"), xytext=(0, 3),
+                    textcoords="offset points", color="white", fontsize=SMALL)
         ax.legend(loc="lower right", frameon=True, facecolor="white", edgecolor="none", framealpha=0.92)
         save_fig(cfg, fig, f"delta_surface_{fund}")

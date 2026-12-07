@@ -54,10 +54,29 @@ def gross_returns(z: np.ndarray, sig: np.ndarray, zmin_clip: float) -> tuple[np.
 # ----------------------------------------------------------------------------------------------
 # Phase 6 — full paths with distributions and precomputed pricer lookups (hedge-independent)
 # ----------------------------------------------------------------------------------------------
+def hedger_filter(I: np.ndarray, delta: np.ndarray, du: np.ndarray, r: float, hp: dict) -> np.ndarray:
+    """The desk's GJR filter run on realised simple excess returns (Phase 9: hedge fixed, world varies).
+
+    eps_{j+1} = (I_{j+1} + delta_{j+1}) / (I_j e^{r du_j}) - 1,
+    sigma_{j+2}^2 = omega + (alpha + theta 1{eps_{j+1} < 0}) eps_{j+1}^2 + beta sigma_{j+1}^2,  sigma_1 = hp['sigma1'].
+    In the world the desk's model describes, eps = sigma z exactly (except on floored returns), so the filter
+    reproduces the simulated sigma path. Returns sig with N+1 columns (sig[:, j] = sigma_{j+1}).
+    """
+    n, n1 = I.shape
+    eps = (I[:, 1:] + delta[:, 1:]) / (I[:, :-1] * np.exp(r * du)[None, :]) - 1.0
+    s2 = np.empty((n, n1))
+    s2[:, 0] = hp["sigma1"] ** 2
+    for j in range(n1 - 1):
+        e = eps[:, j]
+        s2[:, j + 1] = hp["omega"] + (hp["alpha"] + hp["theta"] * (e < 0)) * e * e + hp["beta"] * s2[:, j]
+    return np.sqrt(s2)
+
+
 def generate_paths(cfg: dict, fund: str, rng: np.random.Generator, n_paths: int | None = None, kind: str = "t",
                    params: dict | None = None, pool: np.ndarray | None = None, tab: dict | None = None,
                    gbm_s: float | None = None, z: np.ndarray | None = None, sigma1: float | None = None,
-                   r: float | None = None, bound_vol_mult: float = 1.0) -> dict:
+                   r: float | None = None, bound_vol_mult: float = 1.0, hedger: dict | None = None,
+                   contract: tuple | None = None) -> dict:
     """Simulate n_paths x (N+1) paths for one fund and precompute everything the hedge may use at each close.
 
     kind: 't' (GJR, standardised-t shocks), 'fhs' (GJR, bootstrapped z_hat from `pool`), 'gbm' (lognormal,
@@ -66,6 +85,12 @@ def generate_paths(cfg: dict, fund: str, rng: np.random.Generator, n_paths: int 
     Returned arrays (column t = close t, t = 0..N):
         I, delta (float64); sig = sigma_{t+1} known at t; sbar = sqrt(sigma_bar_t^2); Delta, Gamma, bound at
         close t from the pricer table (lookup at sbar_t * bound_vol_mult for the boundary).
+    hedger: if given (the desk's GJR parameters incl. sigma1), sig/sbar - and so every lookup, the hedge and the
+        holder's boundary - come from the desk's filter on realised returns (`hedger_filter`), not from the
+        world's true vol; the true vol path is returned as sig_true. Default (None): the hedge sees the world's
+        own conditional vol (Phases 6-8, where world and desk model coincide).
+    contract: optional (u, du, q) for a different contract calendar / distribution schedule (Phase 10: historical
+        contracts); default is the 2026 contract from config.
     """
     from .model import load_params, sigma_bar2
     from .pricer import contract_inputs, load_tables, lookup
@@ -74,7 +99,7 @@ def generate_paths(cfg: dict, fund: str, rng: np.random.Generator, n_paths: int 
     n = n_paths or cfg["sim"]["n_paths"]
     p = params or load_params(cfg, fund)
     tab = tab or load_tables(cfg, fund)
-    u, du, q = contract_inputs(cfg, fund)
+    u, du, q = contract_inputs(cfg, fund) if contract is None else contract
     rr = cfg["r"] if r is None else r
 
     if z is None:
@@ -105,11 +130,17 @@ def generate_paths(cfg: dict, fund: str, rng: np.random.Generator, n_paths: int 
             I[:, t] = Y
     del g
 
-    if kind == "gbm":
+    sig_true = None
+    view = p
+    if hedger is not None:
+        sig_true = sig
+        sig = hedger_filter(I, delta, du, rr, hedger)
+        view = hedger
+    if kind == "gbm" and hedger is None:
         sbar = np.full((n, N + 1), gbm_s, dtype=np.float32)
     else:
         n_left = (N - np.arange(N + 1)).astype(float)
-        sbar = np.sqrt(sigma_bar2(sig ** 2, n_left[None, :], p["phi"], p["sigma2_L"])).astype(np.float32)
+        sbar = np.sqrt(sigma_bar2(sig ** 2, n_left[None, :], view["phi"], view["sigma2_L"])).astype(np.float32)
     Dl = np.zeros((n, N + 1), dtype=np.float32)
     Gm = np.zeros((n, N + 1), dtype=np.float32)
     bd = np.zeros((n, N + 1))
@@ -123,8 +154,9 @@ def generate_paths(cfg: dict, fund: str, rng: np.random.Generator, n_paths: int 
     clamp_lo = float((sbar[:, :N] < lv[0]).mean())
     return {"fund": fund, "kind": kind, "n": n, "I": I, "delta": delta, "sig": sig.astype(np.float32), "sbar": sbar,
             "Delta": Dl, "Gamma": Gm, "bound": bd, "u": u, "du": du, "q": q, "r": rr, "B": float(tab["B"]),
-            "K": float(cfg["K"]), "sigma_L": float(np.sqrt(p["sigma2_L"])), "floor_hits": int(hit.sum()),
-            "clamp_hi": clamp_hi, "clamp_lo": clamp_lo, "gbm_s": gbm_s}
+            "K": float(cfg["K"]), "sigma_L": float(np.sqrt(view["sigma2_L"])), "floor_hits": int(hit.sum()),
+            "floor_hit_paths": hit.any(1), "clamp_hi": clamp_hi, "clamp_lo": clamp_lo, "gbm_s": gbm_s,
+            "sig_true": None if sig_true is None else sig_true.astype(np.float32)}
 
 
 # ----------------------------------------------------------------------------------------------
