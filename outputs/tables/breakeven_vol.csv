@@ -1,0 +1,4 @@
+fund,P,P_star_vol_x0.75,P_star_vol_x1,P_star_vol_x1.25,breakeven_vol_mult,method
+VTI,3.2,1.481009728272174,2.44103589626513,3.438181186183423,1.1902842322499112,linear interpolation between the Phase 9 vol-stress rows and the base row (robustness_{fund}.csv); approximate
+GLD,3.04,1.2115194949664645,2.38944365562511,3.6610433801656552,1.1279011649302513,linear interpolation between the Phase 9 vol-stress rows and the base row (robustness_{fund}.csv); approximate
+XLK,6.43,4.661338839994755,6.506503725237968,8.104335678148582,0.989634567911815,linear interpolation between the Phase 9 vol-stress rows and the base row (robustness_{fund}.csv); approximate
