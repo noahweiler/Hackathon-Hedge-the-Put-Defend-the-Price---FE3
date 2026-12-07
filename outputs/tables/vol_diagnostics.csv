@@ -1,0 +1,52 @@
+fund,series,test,statistic,p_value
+VTI,R^2 (demeaned),Ljung-Box lag 10,5669.369933861627,0.0
+VTI,R^2 (demeaned),Ljung-Box lag 20,7998.191996731931,0.0
+VTI,z_hat^2,Ljung-Box lag 10,10.741919555276237,0.37797522766820607
+VTI,z_hat^2,Ljung-Box lag 20,19.301523471026442,0.5023114672819358
+VTI,R (levels),Ljung-Box lag 10,85.90803826780383,3.4552394990083355e-14
+VTI,R (levels),Ljung-Box lag 20,147.2482209494935,2.1115158830192977e-21
+VTI,z_hat (levels),Ljung-Box lag 10,16.136979282758947,0.09577777804124762
+VTI,z_hat (levels),Ljung-Box lag 20,32.36784652902401,0.039532995031437444
+VTI,z_hat,excess kurtosis,2.142633697462119,
+VTI,z_hat,skewness,-0.622102863332272,
+VTI,"simulated 1+sigma*z (test seed, 100k x 251)",fraction of floor hits,6.374501992031872e-07,
+VTI,"simulated 1+sigma*z (test seed, 100k x 251)",count of floor hits,16.0,
+VTI,"simulated 1+sigma*z (test seed, 100k x 251)",paths with >= 1 floor hit,8.0,
+VTI,historical in-sample sigma_t,max annualised conditional vol,1.197913830756753,
+VTI,simulated sigma_t,median of per-path max annualised sigma,0.35173883912033344,
+VTI,simulated sigma_t,99th pct of per-path max annualised sigma,1.439485798933655,
+VTI,simulated sigma_t,fraction of paths whose max sigma > historical max,0.01712,
+GLD,R^2 (demeaned),Ljung-Box lag 10,768.170642717676,1.4318535578454e-158
+GLD,R^2 (demeaned),Ljung-Box lag 20,1263.1167326251125,2.332750431862648e-255
+GLD,z_hat^2,Ljung-Box lag 10,27.325969857969074,0.0023122024911566923
+GLD,z_hat^2,Ljung-Box lag 20,35.55583039078361,0.017336070335603204
+GLD,R (levels),Ljung-Box lag 10,12.618930792215936,0.24576483797425447
+GLD,R (levels),Ljung-Box lag 20,21.559170768055225,0.36490204312673363
+GLD,z_hat (levels),Ljung-Box lag 10,4.950178490905304,0.8944811754122334
+GLD,z_hat (levels),Ljung-Box lag 20,11.79877231651414,0.9228279213192538
+GLD,z_hat,excess kurtosis,2.6303652959468233,
+GLD,z_hat,skewness,-0.26687567560530623,
+GLD,"simulated 1+sigma*z (test seed, 100k x 251)",fraction of floor hits,0.0,
+GLD,"simulated 1+sigma*z (test seed, 100k x 251)",count of floor hits,0.0,
+GLD,"simulated 1+sigma*z (test seed, 100k x 251)",paths with >= 1 floor hit,0.0,
+GLD,historical in-sample sigma_t,max annualised conditional vol,0.5378206516543923,
+GLD,simulated sigma_t,median of per-path max annualised sigma,0.30932491717677724,
+GLD,simulated sigma_t,99th pct of per-path max annualised sigma,0.957195065215215,
+GLD,simulated sigma_t,fraction of paths whose max sigma > historical max,0.08312,
+XLK,R^2 (demeaned),Ljung-Box lag 10,3208.180494738658,0.0
+XLK,R^2 (demeaned),Ljung-Box lag 20,4829.203667835696,0.0
+XLK,z_hat^2,Ljung-Box lag 10,13.30549103370566,0.20708946005791462
+XLK,z_hat^2,Ljung-Box lag 20,26.202311354668105,0.1592336472472887
+XLK,R (levels),Ljung-Box lag 10,77.61547108036063,1.4701814448527773e-12
+XLK,R (levels),Ljung-Box lag 20,111.61283731676598,9.969115566642864e-15
+XLK,z_hat (levels),Ljung-Box lag 10,18.84084358574216,0.04233140296215161
+XLK,z_hat (levels),Ljung-Box lag 20,26.309582213546715,0.15582906409734884
+XLK,z_hat,excess kurtosis,1.5295583840305746,
+XLK,z_hat,skewness,-0.3958468267909368,
+XLK,"simulated 1+sigma*z (test seed, 100k x 251)",fraction of floor hits,4.223107569721116e-06,
+XLK,"simulated 1+sigma*z (test seed, 100k x 251)",count of floor hits,106.0,
+XLK,"simulated 1+sigma*z (test seed, 100k x 251)",paths with >= 1 floor hit,40.0,
+XLK,historical in-sample sigma_t,max annualised conditional vol,1.233807527627826,
+XLK,simulated sigma_t,median of per-path max annualised sigma,0.5720047639162553,
+XLK,simulated sigma_t,99th pct of per-path max annualised sigma,2.5034322315443998,
+XLK,simulated sigma_t,fraction of paths whose max sigma > historical max,0.0711,

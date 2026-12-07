@@ -1,0 +1,46 @@
+fund,param,estimate,robust_se,t_stat,units
+VTI,mu,0.000634844056218737,9.284300226196151e-05,6.837823430434643,"daily, decimal (discarded in simulation)"
+VTI,omega,1.9927799698902383e-06,3.359237476936316e-07,5.93223903809173,"daily variance, decimal^2"
+VTI,alpha,1.9389104384696807e-11,0.008565130929945446,2.263725393491481e-09,
+VTI,theta,0.2078168200926192,0.020842927986569216,9.97061546374542,asymmetry (arch gamma[1])
+VTI,beta,0.8782379154734293,0.012429254740261738,70.65893602040175,
+VTI,nu,7.231980696974742,0.6761332447548271,10.69608801678896,Student-t degrees of freedom
+VTI,phi = alpha + theta/2 + beta,0.9821463255391281,,,persistence
+VTI,half-life of variance shock (days),38.47616869176681,,,trading days
+VTI,sigma_L annualised,0.16771277279681823,,,x sqrt(252)
+VTI,sigma_1 annualised (forecast at cutoff),0.2805764429783354,,,x sqrt(252)
+VTI,sigma_bar_0 annualised (expected avg over contract),0.19823040881037143,,,x sqrt(252)
+VTI,z_0 (last standardised residual),-1.2691270830360097,,,
+VTI,log-likelihood,-8459.938683943114,,,percent-return units
+VTI,n_obs,6395.0,,,
+VTI,converged,1.0,,,1 = optimizer converged
+GLD,mu,0.0005317584748821784,0.00011634111514469683,4.570684011587949,"daily, decimal (discarded in simulation)"
+GLD,omega,7.929111084332852e-07,2.3241795460321383e-07,3.4115742468646655,"daily variance, decimal^2"
+GLD,alpha,0.06437475556714999,0.008301174920360409,7.754896889265291,
+GLD,theta,-0.03591248332379886,0.008340223538932856,-4.305937743293859,asymmetry (arch gamma[1])
+GLD,beta,0.9501553031590574,0.006128886723567804,155.02902011638815,
+GLD,nu,5.461418871507824,0.3969971557409392,13.756821157357805,Student-t degrees of freedom
+GLD,phi = alpha + theta/2 + beta,0.9965738170643079,,,persistence
+GLD,half-life of variance shock (days),201.96209303677756,,,trading days
+GLD,sigma_L annualised,0.2414945019067746,,,x sqrt(252)
+GLD,sigma_1 annualised (forecast at cutoff),0.24888182755888133,,,x sqrt(252)
+GLD,sigma_bar_0 annualised (expected avg over contract),0.246479335223375,,,x sqrt(252)
+GLD,z_0 (last standardised residual),-1.1523150006571465,,,
+GLD,log-likelihood,-7867.514298789492,,,percent-return units
+GLD,n_obs,5535.0,,,
+GLD,converged,1.0,,,1 = optimizer converged
+XLK,mu,0.0008355057738616609,0.0001235509873918399,6.762437043193094,"daily, decimal (discarded in simulation)"
+XLK,omega,1.7764346473595812e-06,4.288863282387154e-07,4.1419707983109895,"daily variance, decimal^2"
+XLK,alpha,0.02339192370047364,0.006497970607308377,3.599881426697183,
+XLK,theta,0.13444187772847208,0.01593424342787972,8.437292823909212,asymmetry (arch gamma[1])
+XLK,beta,0.9035046256358369,0.009852180471377571,91.7060571779706,
+XLK,nu,7.941537137032025,0.736124104944259,10.78831284520071,Student-t degrees of freedom
+XLK,phi = alpha + theta/2 + beta,0.9941174882005466,,,persistence
+XLK,half-life of variance shock (days),117.48492415888195,,,trading days
+XLK,sigma_L annualised,0.2758630187836248,,,x sqrt(252)
+XLK,sigma_1 annualised (forecast at cutoff),0.47153886171756204,,,x sqrt(252)
+XLK,sigma_bar_0 annualised (expected avg over contract),0.3906693960676647,,,x sqrt(252)
+XLK,z_0 (last standardised residual),-0.6606964476951093,,,
+XLK,log-likelihood,-11708.470018153497,,,percent-return units
+XLK,n_obs,7020.0,,,
+XLK,converged,1.0,,,1 = optimizer converged
